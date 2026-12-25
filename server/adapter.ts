@@ -1,0 +1,157 @@
+import {
+  type Code,
+  codes,
+  type Game,
+  japan,
+  type Player,
+  type Players,
+  type Row,
+  type Table,
+  type Team,
+} from "../src/model.ts";
+
+type Obj = Record<string, unknown>;
+function obj(v: unknown): Obj {
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw Error("object");
+  return v as Obj;
+}
+function list(v: unknown): unknown[] {
+  if (!Array.isArray(v)) throw Error("list");
+  return v;
+}
+const str = (v: unknown) => (typeof v === "string" ? v.slice(0, 100) : "");
+const num = (v: unknown) =>
+  typeof v === "number" && Number.isFinite(v) ? v : null;
+function id(v: unknown) {
+  if (typeof v !== "number" || !Number.isSafeInteger(v) || v <= 0)
+    throw Error("id");
+  return v;
+}
+function teamCode(v: unknown) {
+  const raw = str(obj(v).abbreviation);
+  const aliases: Record<string, Code> = {
+    WAS: "WSH",
+    GS: "GSW",
+    NY: "NYK",
+    SA: "SAS",
+    NO: "NOP",
+    UTAH: "UTA",
+    PHO: "PHX",
+    BRK: "BKN",
+  };
+  const code = (aliases[raw] ?? raw) as Code;
+  if (!codes.includes(code)) throw Error("team");
+  return code;
+}
+function team(v: unknown, played: boolean): Team {
+  const t = obj(v);
+  return {
+    code: teamCode(t),
+    score: played ? num(t.score) : null,
+    periods: played ? list(t.periods ?? []).map(num) : [],
+  };
+}
+const states: Record<string, string> = {
+  NS: "試合前",
+  FT: "試合終了",
+  AOT: "延長終了",
+  POST: "延期",
+  CANC: "中止",
+  HT: "ハーフタイム",
+  OT: "延長",
+  H1: "前半",
+  H2: "後半",
+  Q1: "1Q",
+  Q2: "2Q",
+  Q3: "3Q",
+  Q4: "4Q",
+};
+function payload(raw: unknown) {
+  const r = obj(raw);
+  if (r.success !== true) throw Error("upstream");
+  return r;
+}
+export function games(raw: unknown, date: string): Game[] {
+  const r = payload(raw);
+  if (r.date !== date || r.tz !== "Asia/Tokyo") throw Error("date");
+  return list(r.data)
+    .map((value) => {
+      const g = obj(value),
+        state = str(g.status);
+      const time = japan(new Date(str(g.start)));
+      if (
+        obj(g.league).slug !== "nba" ||
+        !time.startsWith(date) ||
+        !Object.hasOwn(states, state)
+      )
+        throw Error("game");
+      const live = !["NS", "FT", "AOT", "CANC", "POST"].includes(state);
+      const played = live || state === "FT" || state === "AOT";
+      return {
+        id: id(g.id),
+        time: time.slice(11),
+        status: [states[state], live ? str(g.clock) : ""].join(" ").trim(),
+        live,
+        venue: str(g.venue),
+        home: team(g.home, played),
+        away: team(g.away, played),
+        box: played && g.has_boxscore !== false,
+      };
+    })
+    .sort((a, b) => a.time.localeCompare(b.time));
+}
+export function standings(raw: unknown): Table {
+  const r = payload(raw);
+  if (obj(r.league).slug !== "nba") throw Error("league");
+  const result: Table = {
+    season: str(r.season),
+    updated: r.updated_at ? japan(new Date(str(r.updated_at))) : "",
+    east: [],
+    west: [],
+  };
+  const seen = new Set<Code>();
+  for (const group of list(r.data).map(obj)) {
+    const rows =
+      group.group === "Eastern Conference"
+        ? result.east
+        : group.group === "Western Conference"
+          ? result.west
+          : null;
+    if (!rows) throw Error("conference");
+    for (const t of list(group.table).map(obj)) {
+      const code = teamCode(t.team);
+      if (seen.has(code)) throw Error("duplicate");
+      seen.add(code);
+      const row: Row = {
+        code,
+        rank: id(t.position),
+        w: num(t.won),
+        l: num(t.lost),
+        pct: num(t.win_pct),
+        gb: num(t.games_behind),
+        last: str(t.last10),
+        streak: str(t.streak),
+      };
+      rows.push(row);
+    }
+    rows.sort((a, b) => a.rank - b.rank);
+  }
+  return result;
+}
+export function players(raw: unknown, game: number): Players {
+  const r = payload(raw);
+  if (obj(r.game).id !== game) throw Error("game");
+  const data = obj(r.data);
+  const side = (v: unknown): Player[] =>
+    list(v)
+      .map(obj)
+      .map((p) => ({
+        name: str(obj(p.player).name),
+        dnp: !!p.dnp,
+        min: num(p.minutes),
+        pts: num(p.pts),
+        reb: num(p.reb),
+        ast: num(p.ast),
+      }));
+  return { home: side(data.home), away: side(data.away) };
+}

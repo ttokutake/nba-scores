@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars*
+.env*
+bundle/
+test-results/
+playwright-report/
+*.log
+.worker/
+*.local
+*.pem
+*.key
+.npmrc

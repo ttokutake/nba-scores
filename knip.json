@@ -1,0 +1,11 @@
+{
+  "entry": ["server/worker.ts", "scripts/*.mjs"],
+  "project": [
+    "src/**/*.ts",
+    "server/**/*.ts",
+    "e2e/**/*.ts",
+    "tests/**/*.ts",
+    "*.config.ts",
+    "scripts/*.mjs"
+  ]
+}

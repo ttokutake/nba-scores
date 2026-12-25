@@ -1,0 +1,82 @@
+export const teams = {
+  ATL: "ホークス",
+  BOS: "セルティックス",
+  BKN: "ネッツ",
+  CHA: "ホーネッツ",
+  CHI: "ブルズ",
+  CLE: "キャバリアーズ",
+  DET: "ピストンズ",
+  IND: "ペイサーズ",
+  MIA: "ヒート",
+  MIL: "バックス",
+  NYK: "ニックス",
+  ORL: "マジック",
+  PHI: "76ers",
+  TOR: "ラプターズ",
+  WSH: "ウィザーズ",
+  DAL: "マーベリックス",
+  DEN: "ナゲッツ",
+  GSW: "ウォリアーズ",
+  HOU: "ロケッツ",
+  LAC: "クリッパーズ",
+  LAL: "レイカーズ",
+  MEM: "グリズリーズ",
+  MIN: "ティンバーウルブズ",
+  NOP: "ペリカンズ",
+  OKC: "サンダー",
+  PHX: "サンズ",
+  POR: "トレイルブレイザーズ",
+  SAC: "キングス",
+  SAS: "スパーズ",
+  UTA: "ジャズ",
+};
+export type Code = keyof typeof teams;
+export const codes = Object.keys(teams) as Code[];
+export const sides = ["home", "away"] as const;
+export type Side = (typeof sides)[number];
+export type Team = {
+  code: Code;
+  score: number | null;
+  periods: (number | null)[];
+};
+export type Game = Record<Side, Team> & {
+  id: number;
+  time: string;
+  status: string;
+  live: boolean;
+  venue: string;
+  box: boolean;
+};
+export type Row = {
+  code: Code;
+  rank: number;
+  w: number | null;
+  l: number | null;
+  pct: number | null;
+  gb: number | null;
+  last: string;
+  streak: string;
+};
+export type Table = {
+  season: string;
+  updated: string;
+  east: Row[];
+  west: Row[];
+};
+export type Player = {
+  name: string;
+  dnp: boolean;
+  min: number | null;
+  pts: number | null;
+  reb: number | null;
+  ast: number | null;
+};
+export type Players = Record<Side, Player[]>;
+export function japan(date = new Date()) {
+  return new Date(date.getTime() + 9 * 3600_000).toISOString().slice(0, 16);
+}
+export function shift(day: string, n: number) {
+  const d = new Date(day);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}

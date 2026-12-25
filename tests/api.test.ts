@@ -1,0 +1,228 @@
+import assert from "node:assert/strict";
+import { test } from "vitest";
+import { games, players, standings } from "../server/adapter.ts";
+import { Gateway, memoryGateway } from "../server/api.ts";
+import worker, { Scores } from "../server/worker.ts";
+import { codes, japan } from "../src/model.ts";
+
+const date = "2026-12-26";
+const path = `/api/games/${date}`;
+const request = (route = path) => new Request(`https://example.test${route}`);
+const base = { success: true, date, tz: "Asia/Tokyo" };
+const envelope = { ...base, data: [] };
+
+// Official dates only. IDs, scores and player records below are synthetic.
+// https://www.nba.com/christmas/schedule
+const schedule = [
+  ["SAS", "NYK", "25T17:00", "02:00"],
+  ["MIA", "BOS", "25T19:30", "04:30"],
+  ["PHI", "LAL", "25T22:00", "07:00"],
+  ["OKC", "MIN", "26T01:00", "10:00"],
+  ["DEN", "GSW", "26T03:30", "12:30"],
+];
+const fixtures = schedule.map(([away, home, utc], i) => ({
+  id: i + 1,
+  league: { slug: "nba" },
+  start: `2026-12-${utc}:00Z`,
+  status: "NS",
+  home: { abbreviation: home, score: 0 },
+  away: { abbreviation: away, score: 0 },
+}));
+
+test("Christmas in Japan, including the UTC date boundary", () => {
+  const result = games({ ...base, data: fixtures.toReversed() }, date);
+  assert.deepEqual(
+    result.map((g) => [g.away.code, g.home.code, g.time]),
+    schedule.map(([a, h, , t]) => [a, h, t]),
+  );
+  assert.ok(
+    result.every((g) => g.home.score === null && g.status === "試合前"),
+  );
+  assert.equal(japan(new Date("2026-12-25T15:00Z")), `${date}T00:00`);
+  assert.throws(() => games({ ...base, data: fixtures }, "2026-12-25"));
+  assert.throws(() =>
+    games(
+      { ...base, data: [{ ...fixtures[0], start: "2026-12-25T14:59:00Z" }] },
+      date,
+    ),
+  );
+});
+
+test("zero, missing and finished scores", () => {
+  const [live, final] = games(
+    {
+      ...base,
+      data: [
+        {
+          ...fixtures[0],
+          status: "Q1",
+          clock: "11:36",
+          away: { abbreviation: "SAS" },
+        },
+        {
+          ...fixtures[1],
+          status: "FT",
+          home: { abbreviation: "BOS", score: 110, periods: [20, 30, 30, 30] },
+        },
+      ],
+    },
+    date,
+  );
+  assert.equal(live.home.score, 0);
+  assert.equal(live.away.score, null);
+  assert.equal(live.status, "1Q 11:36");
+  assert.equal(final.status, "試合終了");
+  assert.equal(final.home.score, 110);
+  assert.equal(final.home.periods.length, 4);
+});
+
+test("player data only includes visible fields", () => {
+  const box = players(
+    {
+      success: true,
+      game: { id: 1 },
+      data: {
+        home: [
+          { player: { name: "A", private: "hidden" }, pts: 0, minutes: 6 },
+        ],
+        away: [{ player: { name: "B" }, dnp: "Not playing", pts: 0 }],
+      },
+    },
+    1,
+  );
+  assert.deepEqual(box.home[0], {
+    name: "A",
+    pts: 0,
+    dnp: false,
+    min: 6,
+    reb: null,
+    ast: null,
+  });
+  assert.equal(box.away[0].dnp, true);
+});
+
+test("all 30 teams, split by conference and ordered", () => {
+  const result = standings({
+    success: true,
+    league: { slug: "nba" },
+    data: ["Eastern Conference", "Western Conference"].map((group, i) => ({
+      group,
+      table: codes
+        .slice(i * 15, i * 15 + 15)
+        .map((abbreviation, index) => ({
+          position: index + 1,
+          team: { abbreviation },
+          won: 0,
+          lost: 0,
+          win_pct: 0,
+          games_behind: 0,
+        }))
+        .reverse(),
+    })),
+  });
+  assert.deepEqual(
+    [...result.east, ...result.west].map((r) => r.code),
+    codes,
+  );
+  assert.equal(result.west.length, 15);
+  assert.equal(result.east[0].gb, 0);
+});
+
+test("API allows only exact paths, conceals credentials and collapses parallel calls", async () => {
+  let calls = 0;
+  const gateway = memoryGateway(async (url, init) => {
+    calls++;
+    assert.equal(
+      String(url),
+      "https://sportapi.ai/api/basketball/games/date/" +
+        date +
+        "?tz=Asia/Tokyo&league=nba",
+    );
+    assert.equal(new Headers(init?.headers).get("X-Api-Key"), "dummy");
+    return Response.json({ ...envelope, extra: "hidden" });
+  });
+  for (const route of [
+    "/api/games/2026-02-29",
+    `${path}?url=x`,
+    "/api/games/0/players",
+    "/api/foo",
+  ]) {
+    assert.equal((await gateway.handle(request(route), "dummy")).status, 404);
+  }
+  assert.equal((await gateway.handle(request())).status, 503);
+  assert.equal(calls, 0);
+  const read = () => gateway.handle(request(), "dummy");
+  const responses = await Promise.all([read(), read()]);
+  for (const response of [...responses, await read()]) {
+    assert.equal(response.status, 200);
+    assert.deepEqual(Object.keys(await response.json()), ["data", "fetchedAt"]);
+  }
+  assert.equal(calls, 1);
+});
+
+test("429 pauses all paths and never relays upstream body", async () => {
+  let calls = 0;
+  const gateway = memoryGateway(async () => {
+    calls++;
+    return new Response("sensitive", {
+      status: 429,
+      headers: { "Retry-After": "3600" },
+    });
+  });
+  for (const route of [path, "/api/standings"]) {
+    const response = await gateway.handle(request(route), "dummy");
+    assert.equal(response.status, 429);
+    assert.ok(Number(response.headers.get("Retry-After")) > 3500);
+    assert.deepEqual(await response.json(), { error: "limit" });
+  }
+  assert.equal(calls, 1);
+});
+
+test("errors consume quota, including concurrent reservations", async () => {
+  for (const limits of [
+    { day: 949, month: 1000 },
+    { day: 5, month: 6799 },
+  ]) {
+    let stored = {
+      ...limits,
+      until: 0,
+      date: new Date().toISOString().slice(0, 10),
+    };
+    const gateway = new Gateway(
+      {
+        get: async () => stored,
+        put: async (_, value) => {
+          stored = value;
+        },
+      },
+      async () => new Response("hidden", { status: 500 }),
+    );
+    const result = await Promise.all(
+      [path, "/api/standings"].map((route) =>
+        gateway.handle(request(route), "dummy"),
+      ),
+    );
+    assert.deepEqual(
+      result.map((r) => r.status),
+      [502, 429],
+    );
+  }
+});
+
+test("Worker entry delegates to one object and fails closed without a key", async () => {
+  const env: Parameters<typeof worker.fetch>[1] = {
+    SCORES: {
+      idFromName: (s: string) => s,
+      get: () =>
+        new Scores(
+          {
+            storage: { get: async () => undefined, put: async () => {} },
+          },
+          env,
+        ),
+    },
+  };
+  const response = await worker.fetch(request(), env, { access: {} }, {});
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: "unconfigured" });
+});

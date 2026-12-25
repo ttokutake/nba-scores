@@ -1,0 +1,70 @@
+import { Gateway } from "./api.ts";
+
+type Env = {
+  SPORTAPI_KEY?: string;
+  SCORES: {
+    idFromName(name: string): unknown;
+    get(id: unknown): { fetch(req: Request): Promise<Response> };
+  };
+};
+export class Scores {
+  private gateway: Gateway;
+  private key?: string;
+  constructor(
+    state: { storage: ConstructorParameters<typeof Gateway>[0] },
+    env: Env,
+  ) {
+    this.gateway = new Gateway(state.storage);
+    this.key = env.SPORTAPI_KEY;
+  }
+  fetch(req: Request) {
+    return this.gateway.handle(req, this.key);
+  }
+}
+type Assets = Record<string, [string, string]>;
+export default {
+  async fetch(
+    req: Request,
+    env: Env,
+    ctx: { access?: object },
+    assets: Assets,
+  ) {
+    const url = new URL(req.url);
+    const headers = {
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    };
+    if (
+      url.protocol !== "https:" ||
+      !ctx.access ||
+      (url.pathname.startsWith("/api/") &&
+        req.headers.get("Sec-Fetch-Site") === "cross-site")
+    ) {
+      return new Response(null, { status: 403, headers });
+    }
+    if (url.pathname.startsWith("/api/")) {
+      try {
+        const stub = env.SCORES.get(env.SCORES.idFromName("nba"));
+        return await stub.fetch(new Request(url, { method: req.method }));
+      } catch {
+        return Response.json(
+          { error: "unavailable" },
+          { status: 503, headers },
+        );
+      }
+    }
+    if (!["GET", "HEAD"].includes(req.method))
+      return new Response(null, { status: 405, headers });
+    const file = assets[url.pathname === "/" ? "/index.html" : url.pathname];
+    if (!file || url.search)
+      return new Response(null, { status: 404, headers });
+    return new Response(req.method === "HEAD" ? null : file[1], {
+      headers: {
+        ...headers,
+        "Content-Type": `${file[0]}; charset=utf-8`,
+        "Content-Security-Policy":
+          "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+      },
+    });
+  },
+};

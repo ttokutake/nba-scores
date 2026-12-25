@@ -1,0 +1,270 @@
+import {
+  codes,
+  type Game,
+  japan,
+  type Players,
+  type Row,
+  type Side,
+  shift,
+  sides,
+  type Table,
+  teams,
+} from "./model.ts";
+
+function element(selector: string) {
+  const node = document.querySelector<HTMLElement>(selector);
+  if (!node) throw new Error(`Missing element ${selector}`);
+  return node;
+}
+const app = element("main");
+const today = () => japan().slice(0, 10);
+const dayName = (date: string) => "日月火水木金土"[new Date(date).getUTCDay()];
+const label = (date: string) =>
+  `${date.slice(0, 4)}年${+date.slice(5, 7)}月${+date.slice(8)}日（${dayName(date)}）`;
+const esc = (s: string) =>
+  s
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+const stat = (v: number | null | undefined) => v ?? "–";
+let date = today();
+let conference: "east" | "west" = "east";
+let side: Side = "home";
+let games: Game[] | undefined;
+let fetched = "";
+let table: Table | undefined;
+let request: AbortController;
+
+function calendar() {
+  const week = Array.from({ length: 7 }, (_, i) => shift(date, i - 3))
+    .map(
+      (d) =>
+        `<button data-day="${d}" aria-label="${label(d)}" aria-pressed="${d === date}" class="${d === today() ? "today" : ""}"><small>${dayName(d)}</small>${+d.slice(8)}</button>`,
+    )
+    .join("");
+  return `<section class="calendar"><div class="dates">
+ <button data-day="${shift(date, -1)}" aria-label="前日">‹</button>
+ <label>${label(date)} <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="4" width="16" height="14" rx="2"/><path d="M2 9H18M6 1V7M14 1V7"/></svg><input type="date" aria-label="日付を選択" min="2000-01-04" max="2099-12-28" value="${date}"></label>
+ <button data-day="${shift(date, 1)}" aria-label="翌日">›</button></div>
+ <div class="week">${week}</div></section>
+ <div class="title"><h2>日程・結果</h2><button data-day="${today()}">今日</button><button data-reload>更新</button></div>`;
+}
+function card(g: Game) {
+  const club = (s: Side) =>
+    `<span class="team"><b>${g[s].code}</b>${g[s].code === "POR" ? "トレイル<wbr>ブレイザーズ" : teams[g[s].code]}</span>`;
+  const score =
+    g.home.score !== null ||
+    g.away.score !== null ||
+    g.live ||
+    g.status.endsWith("終了");
+  return `<span class="match">${club("home")}<span class="center">
+ ${score ? `<small>${g.time}</small>` : ""}<strong>${score ? `${stat(g.home.score)} <i>–</i> ${stat(g.away.score)}` : g.time}</strong>
+ <small class="${g.live ? "live" : ""}">${esc(g.status)}</small></span>${club("away")}</span>`;
+}
+function periodTable(g: Game) {
+  const size = Math.max(g.home.periods.length, g.away.periods.length);
+  if (!size) return "";
+  const periods = Array.from({ length: size }, (_, i) => i);
+  const cells = (s: Side) =>
+    periods.map((i) => `<td>${stat(g[s].periods[i])}</td>`).join("");
+  return `<table class="period"><thead><tr><th></th>${periods.map((i) => `<th>${i < 4 ? `${i + 1}Q` : `延${i - 3}`}</th>`).join("")}</tr></thead><tbody>${sides.map((s) => `<tr><th>${g[s].code}</th>${cells(s)}</tr>`).join("")}</tbody></table>`;
+}
+function playerTable(box: Players) {
+  const rows = box[side]
+    .map(
+      (p) =>
+        `<tr><th>${esc(p.name)}</th>${p.dnp ? '<td colspan="4">欠場</td>' : [p.min, p.pts, p.reb, p.ast].map((v) => `<td>${stat(v)}</td>`).join("")}</tr>`,
+    )
+    .join("");
+  return rows
+    ? `<table class="players"><thead><tr><th>選手</th><th>分</th><th>得点</th><th>REB</th><th>AST</th></tr></thead><tbody>${rows}</tbody></table><p>REB はリバウンド、AST はアシスト。– は未配信。</p>`
+    : "<p>選手成績は未配信です。</p>";
+}
+function standings(t: Table) {
+  const rows = t[conference];
+  if (!rows.length) return "<p>順位は未配信です。</p>";
+  const row = (r: Row) =>
+    `<tr><td>${r.rank}</td><th>${teams[r.code]}<small>${r.last ? `直近 ${esc(r.last)}` : ""} ${esc(r.streak)}</small></th><td>${stat(r.w)}</td><td>${stat(r.l)}</td><td>${r.pct?.toFixed(3).replace(/^0/, "") ?? "–"}</td><td>${stat(r.gb)}</td></tr>`;
+  return `<p>${esc(t.season)}　${t.updated ? `${t.updated.replace("T", " ")} 更新` : ""}</p>
+ ${rows.length !== 15 ? "<p>一部のチームが未配信です。</p>" : ""}
+ <table class="rank"><thead><tr><th>順位</th><th>チーム</th><th>勝</th><th>敗</th><th>勝率</th><th>差</th></tr></thead><tbody>${rows.map(row).join("")}</tbody></table><p>差は首位とのゲーム差。直近は最大10試合の勝敗、W は連勝、L は連敗。</p>`;
+}
+function directory() {
+  const start = conference === "east" ? 0 : 15;
+  return `<h3>所属チーム</h3><ul>${codes
+    .slice(start, start + 15)
+    .map((c) => `<li><b>${c}</b>${teams[c]}</li>`)
+    .join("")}</ul>`;
+}
+function notice(code: string, rank: boolean) {
+  if (code === "unconfigured")
+    return `<section class="notice">
+ <svg viewBox="0 0 160 84" width="144" aria-hidden="true" fill="none" stroke="#18334f" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round">
+ <ellipse cx="79" cy="76" rx="65" ry="5" fill="#e6ebef" stroke="none"/>
+ <rect x="78" y="9" width="56" height="37" rx="4" fill="#eef5fa"/><path d="M96 36V23H116V36M90 40L96 62H116L122 40M94 52H118M100 40L106 62L112 40"/>
+ <path stroke="#ee622c" stroke-width="4" d="M87 39H125"/>
+ <circle cx="48" cy="56" r="19" fill="#ff884d"/><path d="M30 51L66 61M43 74L53 38M32 65Q52 58 39 40M56 73Q43 55 64 47M24 27L31 33M43 19L44 26M20 43L14 41"/>
+ </svg>
+ <h3>データ接続の準備中です</h3><p>SportAPI のキーを設定すると、<br>${rank ? "勝敗やゲーム差" : "試合予定やスコア"}を確認できます。</p>
+ ${rank ? "" : '<a href="#standings">東西のチームを見る →</a>'}</section>${rank ? directory() : ""}`;
+  const message: Record<string, string> = {
+    limit: "利用上限に達しました。時間をおいてお試しください。",
+    auth: "SportAPI のキーを確認してください。",
+  };
+  return `<p role="alert">${message[code] ?? "データを取得できませんでした。"} <button data-reload>再試行</button></p>`;
+}
+async function load<T>(
+  path: string,
+  element: HTMLElement,
+  show: (value: T, time: string) => void,
+  rank = false,
+) {
+  const { signal } = request;
+  element.innerHTML = '<p role="status">読み込み中…</p>';
+  try {
+    const response = await fetch(`/api/${path}`, { signal });
+    const body = await response.json();
+    if (signal.aborted) return;
+    if (response.ok) show(body.data, body.fetchedAt);
+    else element.innerHTML = notice(body.error, rank);
+  } catch {
+    if (!signal.aborted) element.innerHTML = notice("network", rank);
+  }
+}
+
+function detail(g: Game) {
+  const toggles = sides
+    .map(
+      (s) =>
+        `<button data-side="${s}" aria-pressed="${side === s}">${teams[g[s].code]}</button>`,
+    )
+    .join("");
+  app.innerHTML = `
+    <div class="title">
+      <a href="#games">‹ 一覧へ</a><h2>試合詳細</h2><button data-reload>更新</button>
+    </div>
+    <section class="detail">
+      <p>${label(date)}　${g.time}</p>
+      ${card(g)}
+      <p>左がホーム　${esc(g.venue)}</p>
+      ${periodTable(g)}
+    </section>
+    <h3>選手成績</h3>
+    <div id="box" aria-live="polite"></div>`;
+  const box = element("#box");
+  if (!g.box) {
+    box.innerHTML = "<p>選手成績は未配信です。</p>";
+    return;
+  }
+  load<Players>(`games/${g.id}/players`, box, (data) => {
+    box.innerHTML = `<div class="switch">${toggles}</div><div id="stats"></div>`;
+    const stats = element("#stats");
+    stats.innerHTML = playerTable(data);
+    const buttons = box.querySelectorAll<HTMLButtonElement>("[data-side]");
+    for (const button of buttons) {
+      button.onclick = () => {
+        side = button.dataset.side as Side;
+        for (const item of buttons)
+          item.setAttribute("aria-pressed", String(item === button));
+        stats.innerHTML = playerTable(data);
+      };
+    }
+  });
+}
+
+function render(refresh = false) {
+  request?.abort();
+  request = new AbortController();
+  const rank = location.hash === "#standings";
+  document.querySelectorAll("nav a").forEach((link, i) => {
+    link.setAttribute("aria-current", rank === (i === 1) ? "page" : "false");
+  });
+
+  const route = location.hash.match(/^#games\/(20\d\d-\d\d-\d\d)\/(\d+)$/);
+  if (route && validDay(route[1]) && date !== route[1]) {
+    date = route[1];
+    games = undefined;
+  }
+  const selected = Number(route?.[2]);
+  const heading = rank
+    ? `
+    <div class="title"><h2>順位表</h2><button data-reload>更新</button></div>
+    <div class="switch">
+      <button data-conf="east" aria-pressed="${conference === "east"}">イースタン</button>
+      <button data-conf="west" aria-pressed="${conference === "west"}">ウェスタン</button>
+    </div>`
+    : calendar();
+  app.innerHTML = `${heading}<div id="content" aria-live="polite"></div>`;
+  const content = element("#content");
+  if (rank) {
+    if (refresh) table = undefined;
+    if (table) content.innerHTML = standings(table);
+    else
+      load<Table>(
+        "standings",
+        content,
+        (value) => {
+          table = value;
+          content.innerHTML = standings(value);
+        },
+        true,
+      );
+    return;
+  }
+  const show = (data: Game[], time: string) => {
+    games = data;
+    fetched = time;
+    const match = data.find((g) => g.id === selected);
+    if (match) return detail(match);
+    const links = data
+      .map(
+        (g) => `
+      <a class="game" href="#games/${date}/${g.id}">${card(g)}</a>
+    `,
+      )
+      .join("");
+    content.innerHTML = data.length
+      ? `<p>${data.length}試合 ・ 左がホーム ・ ${time.slice(11)} 取得</p>${links}`
+      : "<p>この日の試合はありません。</p>";
+  };
+  if (games && !refresh) show(games, fetched);
+  else load<Game[]>(`games/${date}`, content, show);
+}
+
+function validDay(day: string) {
+  return (
+    day >= "2000-01-04" &&
+    day <= "2099-12-28" &&
+    Number.isFinite(Date.parse(day)) &&
+    shift(day, 0) === day
+  );
+}
+
+function choose(day: string) {
+  if (!validDay(day)) return;
+  date = day;
+  games = undefined;
+  history.replaceState(null, "", "#games");
+  render();
+}
+
+app.addEventListener("click", (event) => {
+  const button = (event.target as HTMLElement).closest("button");
+  if (!button) return;
+  if (button.dataset.day) choose(button.dataset.day);
+  if (button.hasAttribute("data-reload")) render(true);
+  if (button.dataset.conf) {
+    conference = button.dataset.conf === "east" ? "east" : "west";
+    render();
+  }
+});
+app.addEventListener("change", (event) =>
+  choose((event.target as HTMLInputElement).value),
+);
+window.addEventListener("hashchange", () => {
+  side = "home";
+  window.scrollTo(0, 0);
+  render();
+});
+render();

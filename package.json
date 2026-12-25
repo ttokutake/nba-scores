@@ -1,0 +1,31 @@
+{
+  "name": "nba-scores",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": "26.x"
+  },
+  "scripts": {
+    "dev": "node --use-env-proxy --use-system-ca node_modules/vite/bin/vite.js --port 3000 --strictPort",
+    "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
+    "build": "vite build && node scripts/package-worker.mjs",
+    "lint": "biome ci .",
+    "typecheck": "tsc --noEmit",
+    "check:files": "knip --files",
+    "check": "pnpm lint && pnpm check:files && pnpm typecheck",
+    "test": "vitest run tests",
+    "test:e2e": "playwright test",
+    "dry-run": "node scripts/release.mjs"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@playwright/test": "1.65.2",
+    "@types/node": "26.6.11",
+    "knip": "6.57.0",
+    "typescript": "6.0.3",
+    "vite": "8.4.1",
+    "vitest": "4.1.12",
+    "wrangler": "4.176.0"
+  }
+}
