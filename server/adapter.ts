@@ -76,13 +76,18 @@ const logoIds: Record<Code, number> = {
   UTA: 29,
   WSH: 34,
 };
+function teamLogo(code: Code, providerId: unknown) {
+  return providerId === logoIds[code]
+    ? `https://sportapi.ai/api/basketball/teams/${logoIds[code]}/logo`
+    : null;
+}
 function team(v: unknown, played: boolean): Team {
   const t = obj(v);
   const code = teamCode(t);
-  const logo = `https://sportapi.ai/api/basketball/teams/${logoIds[code]}/logo`;
+  const logo = teamLogo(code, t.id);
   return {
     code,
-    logo: t.id === logoIds[code] && t.logo_url === logo ? logo : null,
+    logo: t.logo_url === logo ? logo : null,
     score: played ? num(t.score) : null,
     periods: played ? list(t.periods ?? []).map(num) : [],
   };
@@ -160,6 +165,7 @@ export function standings(raw: unknown): Table {
       seen.add(code);
       const row: Row = {
         code,
+        logo: teamLogo(code, obj(t.team).id),
         rank: id(t.position),
         w: num(t.won),
         l: num(t.lost),

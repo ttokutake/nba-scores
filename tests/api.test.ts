@@ -166,7 +166,7 @@ test("all 30 teams, split by conference and ordered", () => {
         .slice(i * 15, i * 15 + 15)
         .map((abbreviation, index) => ({
           position: index + 1,
-          team: { abbreviation },
+          team: { abbreviation, id: index < 2 ? 19 : undefined },
           won: 0,
           lost: 0,
           win_pct: 0,
@@ -181,6 +181,12 @@ test("all 30 teams, split by conference and ordered", () => {
   );
   assert.equal(result.west.length, 15);
   assert.equal(result.east[0].gb, 0);
+  assert.equal(
+    result.east[0].logo,
+    "https://sportapi.ai/api/basketball/teams/19/logo",
+  );
+  assert.equal(result.east[1].logo, null);
+  assert.equal(result.east[2].logo, null);
 });
 
 test("API allows only exact paths, conceals credentials and collapses parallel calls", async () => {
