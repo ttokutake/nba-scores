@@ -308,6 +308,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       ).toBe(true);
+    const currentTab = page.locator('nav [aria-current="page"]');
     const removed = page.getByRole("button", { name: /^(今日|更新)$/ });
     for (const width of [320, 390, 768]) {
       await page.setViewportSize({ width, height: 844 });
@@ -336,6 +337,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(page.locator("body")).not.toContainText("NBAスコア");
       const main = page.getByRole("main");
       await expect(main).toHaveAccessibleName("日程・結果");
+      await expect(currentTab).toHaveText("日程・結果");
       await expect(main).not.toContainText("日程・結果");
       await expect(main).not.toContainText(/\d+試合|左がホーム|取得/);
       await expect(removed).toHaveCount(0);
@@ -397,6 +399,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(page.getByText("Sample Player")).toBeVisible();
       await expect(main.getByText(/12:00/)).toHaveCount(1);
       await expect(main).toHaveAccessibleName("試合詳細");
+      await expect(currentTab).toHaveCount(0);
       expect(
         await main
           .locator(".logo")
@@ -447,6 +450,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(
         stats.getByRole("columnheader", { name: "ポジション" }),
       ).toBeVisible();
+      await expect(currentTab).toHaveCount(0);
       const checkNames = async (normal: string) => {
         const names = stats.getByRole("rowheader");
         await expect(
@@ -604,9 +608,9 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(last).toBeInViewport({ ratio: 0.95 });
       expect(await left()).toBe(start);
       await fits();
-      const tableWidth = await stats.evaluate(
-        (t) => t.getBoundingClientRect().width,
-      );
+      const fgWidth = await ratios(0)
+        .first()
+        .evaluate((c) => c.getBoundingClientRect().width);
       await page.locator('[data-side="away"]').tap();
       await expect(rows.last().locator("td:nth-child(7)")).toHaveText(
         "1/8 | 13%",
@@ -614,9 +618,11 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(rows.last().locator("td:nth-child(9)")).toHaveText(
         "12/1 | 12.0",
       );
-      expect(await stats.evaluate((t) => t.getBoundingClientRect().width)).toBe(
-        tableWidth,
-      );
+      expect(
+        await ratios(0)
+          .first()
+          .evaluate((c) => c.getBoundingClientRect().width),
+      ).toBeLessThan(fgWidth);
       await checkNames("Sample B（欠場）");
       await expect(
         stats.getByRole("rowheader", { name: "Bench Player（先発以外）" }),
@@ -632,12 +638,14 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await fits();
       await page.goBack();
       await expect(main).toHaveAccessibleName("日程・結果");
+      await expect(currentTab).toHaveText("日程・結果");
       await expect(page.locator(".game")).toContainText("12:00 開始");
       await expect(page.getByLabel("日付を選択")).toHaveValue(date);
       await page.getByRole("link", { name: "順位表" }).tap();
       await expect(page.locator(".rank tbody tr")).toHaveCount(15);
       await page.reload();
       await expect(main).toHaveAccessibleName("順位表");
+      await expect(currentTab).toHaveText("順位表");
       const rankLogos = main.locator(".rank-team img");
       await expect(rankLogos).toHaveCount(15);
       await expect(rankLogos.first()).toHaveCSS(
