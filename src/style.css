@@ -64,11 +64,11 @@ ul {
   box-shadow: 0 2px 4px #1e344407;
 }
 .calendar {
-  padding: 5px 8px 12px;
+  padding: 8px 8px 12px;
 }
 .dates {
   justify-content: space-between;
-  margin-bottom: 4px;
+  margin-bottom: 8px;
 }
 .dates button {
   width: 44px;
@@ -95,9 +95,6 @@ input::-webkit-calendar-picker-indicator {
   position: absolute;
   inset: 0;
   cursor: pointer;
-}
-label:focus-within {
-  outline: 2px solid #118adb;
 }
 .week {
   display: grid;
@@ -147,12 +144,26 @@ nav a {
   color: var(--muted);
   border-top: 3px solid transparent;
 }
+.dates button,
 .title > button,
 .title a,
+.notice a,
+[role="alert"] button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  background: white;
+  border: 1px solid #95a8bc;
+  border-radius: 10px;
+  color: #205782;
+}
+.title > button,
+.title a,
+.notice a,
 [role="alert"] button {
   font-size: 14px;
-  color: #205782;
-  padding: 0 9px;
+  padding: 0 14px;
 }
 h2 {
   font-size: 17px;
@@ -177,11 +188,7 @@ p {
   font-size: 14px;
 }
 .notice a {
-  display: inline-block;
-  color: #1b588c;
-  padding: 14px 8px 4px;
-  margin-top: 8px;
-  font-size: 14px;
+  margin-top: 12px;
 }
 .match {
   display: grid;
@@ -290,8 +297,18 @@ tbody :is(td, th) {
   border-top: 1px solid var(--line);
   border-radius: 0 0 16px 16px;
 }
-button:active,
-.game:active {
+button:focus-visible,
+a:focus-visible,
+label:focus-within {
+  outline: 3px solid #3766b6;
+  outline-offset: 2px;
+}
+button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+button:enabled:active,
+main a:active {
   opacity: 0.7;
 }
 nav {
