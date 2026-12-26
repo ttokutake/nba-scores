@@ -104,21 +104,34 @@ function ratios(p: Player) {
 function sizeRatios(stats: HTMLElement, players: Player[]) {
   const rows = players.filter((p) => !p.dnp).map(ratios);
   for (const [i, key] of ["fg", "three", "at"].entries()) {
-    let fraction = 2;
-    let digits = 1;
+    let fraction = "";
+    let result = "–";
     for (const row of rows) {
       const value = row[i];
       if (!value) continue;
-      fraction = Math.max(fraction, value.fraction.length - 1);
-      digits = Math.max(digits, value.result.split(/[.%]/)[0].length);
+      if (
+        value.fraction.length > fraction.length ||
+        (value.fraction.length === fraction.length && fraction.includes("–"))
+      ) {
+        fraction = value.fraction;
+      }
+      if (value.result.length > result.length) result = value.result;
     }
-    // Let the font determine the exact width of the decimal point and %.
-    const sample = "0".repeat(digits) + (key === "at" ? ".0" : "%");
-    stats.style.setProperty(`--${key}-sample`, `"${sample}"`);
-    stats.style.setProperty(
-      `--${key}-width`,
-      `calc(${fraction + digits}ch + ${key === "at" ? 2.7 : 2.8}em)`,
-    );
+    const digits = result.split(/[.%]/)[0].length;
+    const count = Math.max(2, fraction.length - 1) + digits;
+    if (key === "at") {
+      // The two hidden grid samples size the tracks to the longest displayed values.
+      stats.style.setProperty("--at-fraction", `"${fraction}"`);
+      stats.style.setProperty("--at-sample", `"${result}"`);
+      const spacing = result === "–" ? 1.8 : 2.7;
+      stats.style.setProperty(
+        "--at-width",
+        fraction ? `calc(${count}ch + ${spacing}em)` : "var(--stat-width)",
+      );
+    } else {
+      stats.style.setProperty(`--${key}-sample`, `"${"0".repeat(digits)}%"`);
+      stats.style.setProperty(`--${key}-width`, `calc(${count}ch + 2.8em)`);
+    }
   }
 }
 function playerTable(box: Players) {

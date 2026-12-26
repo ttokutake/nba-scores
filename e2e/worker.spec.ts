@@ -608,6 +608,41 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(last).toBeInViewport({ ratio: 0.95 });
       expect(await left()).toBe(start);
       await fits();
+      const checkAt = async () => {
+        const metrics = await rows
+          .locator("td:nth-child(9) .ratio")
+          .evaluateAll((cells) => {
+            const range = document.createRange();
+            const sizes = cells.map((cell) => {
+              const [fraction, pipe, rate] = cell.childNodes;
+              range.selectNodeContents(fraction);
+              const left = range.getBoundingClientRect();
+              range.selectNodeContents(rate);
+              const right = range.getBoundingClientRect();
+              const index = pipe.textContent?.indexOf("|") ?? -1;
+              range.setStart(pipe, index);
+              range.setEnd(pipe, index + 1);
+              const bar = range.getBoundingClientRect();
+              return {
+                left: bar.left - left.right,
+                right: right.left - bar.right,
+                width: right.width,
+              };
+            });
+            return {
+              left: Math.min(...sizes.map((s) => s.left)),
+              right: Math.min(...sizes.map((s) => s.right)),
+              widest: Math.max(...sizes.map((s) => s.width)),
+              track:
+                cells[0].lastElementChild?.getBoundingClientRect().width ?? 0,
+            };
+          });
+        expect(metrics.left).toBeGreaterThan(0);
+        expect(Math.abs(metrics.left - metrics.right)).toBeLessThan(0.1);
+        expect(Math.abs(metrics.track - metrics.widest)).toBeLessThan(0.1);
+        return metrics.track;
+      };
+      const homeAt = await checkAt();
       const fgWidth = await ratios(0)
         .first()
         .evaluate((c) => c.getBoundingClientRect().width);
@@ -623,6 +658,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
           .first()
           .evaluate((c) => c.getBoundingClientRect().width),
       ).toBeLessThan(fgWidth);
+      expect(await checkAt()).toBeGreaterThan(homeAt);
       await checkNames("Sample B（欠場）");
       await expect(
         stats.getByRole("rowheader", { name: "Bench Player（先発以外）" }),

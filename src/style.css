@@ -404,6 +404,18 @@ tbody :is(td, th) {
 .players td:nth-child(8) .ratio::after {
   content: var(--three-sample);
 }
+.players td:nth-child(9) .ratio {
+  grid-template-columns: auto auto auto;
+  justify-content: center;
+}
+.players td:nth-child(9) .ratio > :first-child,
+.players td:nth-child(9) .ratio::before {
+  grid-area: 1 / 1;
+}
+.players td:nth-child(9) .ratio::before {
+  content: var(--at-fraction);
+  visibility: hidden;
+}
 .players td:nth-child(9) .ratio::after {
   content: var(--at-sample);
 }
