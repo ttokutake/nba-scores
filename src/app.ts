@@ -3,6 +3,7 @@ import {
   dateRange,
   type Game,
   japan,
+  type Player,
   type Players,
   type Row,
   type Side,
@@ -82,15 +83,43 @@ function periodTable(g: Game) {
   return `<div class="period"><table aria-label="クォーター別得点"><thead><tr><th></th>${periods.map((i) => `<th>${i < 4 ? `${i + 1}Q` : `延${i - 3}`}</th>`).join("")}<th>合計</th></tr></thead><tbody>${sides.map((s) => `<tr><th>${g[s].code}</th>${cells(s)}<td>${stat(g[s].score)}</td></tr>`).join("")}</tbody></table></div>`;
 }
 function combinedStat(a: number | null, b: number | null, percent = false) {
-  if (a == null && b == null) return "–";
+  if (a == null && b == null) return null;
   let result = "–";
   if (a != null && b != null && b > 0) {
-    const tenths = Math.round((a * (percent ? 1000 : 10)) / b);
-    result = (tenths / 10).toFixed(1) + (percent ? "%" : "");
+    result = percent
+      ? `${Math.round((a * 100) / b)}%`
+      : (Math.round((a * 10) / b) / 10).toFixed(1);
   } else if (percent && a === 0 && b === 0) {
     result = "0%";
   }
-  return `<span class="ratio"><span>${stat(a)}</span>/<span>${stat(b)}</span> | <span>${result}</span></span>`;
+  return { fraction: `${stat(a)}/${stat(b)}`, result };
+}
+function ratios(p: Player) {
+  return [
+    combinedStat(p.fgm, p.fga, true),
+    combinedStat(p.tpm, p.tpa, true),
+    combinedStat(p.ast, p.tov),
+  ];
+}
+function sizeRatios(stats: HTMLElement, box: Players) {
+  // Size both teams together so switching sides keeps the columns in place.
+  const rows = [...box.home, ...box.away].filter((p) => !p.dnp).map(ratios);
+  for (const [i, key] of ["fg", "three", "at"].entries()) {
+    let fraction = 2;
+    let digits = 1;
+    for (const row of rows) {
+      const value = row[i];
+      if (!value) continue;
+      fraction = Math.max(fraction, value.fraction.length - 1);
+      digits = Math.max(digits, value.result.split(/[.%]/)[0].length);
+    }
+    const rate = key === "at" ? `${digits + 1.6}ch` : `calc(${digits}ch + 1em)`;
+    stats.style.setProperty(`--${key}-rate`, rate);
+    stats.style.setProperty(
+      `--${key}-width`,
+      `calc(${fraction}ch + ${rate} + 2.25em)`,
+    );
+  }
 }
 function playerTable(box: Players) {
   const rows = box[side]
@@ -109,9 +138,11 @@ function playerTable(box: Players) {
         p.pts,
         p.ast,
         p.reb,
-        combinedStat(p.fgm, p.fga, true),
-        combinedStat(p.tpm, p.tpa, true),
-        combinedStat(p.ast, p.tov),
+        ...ratios(p).map((value) =>
+          value
+            ? `<span class="ratio">${value.fraction} | <span>${value.result}</span></span>`
+            : "–",
+        ),
         p.oreb,
         p.dreb,
         p.blk,
@@ -125,7 +156,7 @@ function playerTable(box: Players) {
     })
     .join("");
   return rows
-    ? `<table class="players" aria-label="選手成績"><thead><tr><th>選手</th><th aria-label="ポジション">P</th><th>MIN</th><th>PTS</th><th>AST</th><th>REB</th>
+    ? `<table class="players" aria-label="選手成績"><colgroup><col span="6"><col class="fg"><col class="three"><col class="at"><col span="4"></colgroup><thead><tr><th>選手</th><th aria-label="ポジション">P</th><th>MIN</th><th>PTS</th><th>AST</th><th>REB</th>
       <th aria-label="FG% 成功数／試投数と成功率">FG%</th><th aria-label="3P% 成功数／試投数と成功率">3P%</th>
       <th aria-label="A/T アシスト数／ターンオーバー数と比率">A/T</th><th aria-label="OR オフェンスリバウンド">OR</th><th aria-label="DR ディフェンスリバウンド">DR</th><th aria-label="BLK ブロック">BLK</th><th aria-label="STL スティール">STL</th></tr></thead><tbody>${rows}</tbody></table>`
     : "<p>選手成績は未配信です。</p>";
@@ -212,6 +243,7 @@ function detail(g: Game, recoverGame: boolean) {
     (data) => {
       box.innerHTML = `<div class="switch">${toggles}</div><div id="stats" role="region" aria-label="選手成績の横スクロール" tabindex="0"></div>`;
       const stats = element("#stats");
+      sizeRatios(stats, data);
       stats.innerHTML = playerTable(data);
       const buttons = box.querySelectorAll<HTMLButtonElement>("[data-side]");
       for (const button of buttons) {
