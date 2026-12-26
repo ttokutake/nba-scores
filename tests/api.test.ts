@@ -119,6 +119,15 @@ test("player data only includes visible fields", () => {
     min: 6,
     reb: null,
     ast: null,
+    fgm: null,
+    fga: null,
+    tpm: null,
+    tpa: null,
+    tov: null,
+    oreb: null,
+    dreb: null,
+    blk: null,
+    stl: null,
   });
   assert.equal(box.away[0].dnp, true);
   assert.equal(box.away[0].position, null);

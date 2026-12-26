@@ -72,6 +72,15 @@ export type Player = {
   pts: number | null;
   reb: number | null;
   ast: number | null;
+  fgm: number | null;
+  fga: number | null;
+  tpm: number | null;
+  tpa: number | null;
+  tov: number | null;
+  oreb: number | null;
+  dreb: number | null;
+  blk: number | null;
+  stl: number | null;
 };
 export type Players = Record<Side, Player[]>;
 export function japan(date = new Date()) {

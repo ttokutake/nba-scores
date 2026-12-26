@@ -159,6 +159,15 @@ export function players(raw: unknown, game: number): Players {
         pts: num(p.pts),
         reb: num(p.reb),
         ast: num(p.ast),
+        fgm: num(p.fgm),
+        fga: num(p.fga),
+        tpm: num(p.tpm),
+        tpa: num(p.tpa),
+        tov: num(p.tov),
+        oreb: num(p.oreb),
+        dreb: num(p.dreb),
+        blk: num(p.blk),
+        stl: num(p.stl),
       }));
   return { home: side(data.home), away: side(data.away) };
 }
