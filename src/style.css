@@ -291,13 +291,16 @@ tbody :is(td, th) {
 .rank th:last-child {
   width: 18%;
 }
-.players th:nth-child(3) {
-  width: 7%;
-}
 .players th:first-child {
-  width: 38%;
+  width: 44%;
   text-align: left;
   padding-left: 10px;
+}
+.players tbody th:first-child {
+  font-weight: 400;
+}
+.players tbody th.starter {
+  font-weight: 700;
 }
 .detail table {
   border: none;

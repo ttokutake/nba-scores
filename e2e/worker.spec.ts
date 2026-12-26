@@ -42,6 +42,10 @@ function fixture(path: string) {
     };
   }
   if (path === "games/2/players") {
+    const starters = Array.from({ length: 5 }, (_, i) => ({
+      player: { name: `Christopher Alexander-Washington ${i}`, position: "C" },
+      starter: true,
+    }));
     return {
       success: true,
       game: { id: 2 },
@@ -55,6 +59,7 @@ function fixture(path: string) {
             reb: 0,
           },
           { player: { name: "Alexandros Antetokounmpo" }, minutes: 40 },
+          ...starters.slice(1),
         ],
         away: [
           {
@@ -62,6 +67,7 @@ function fixture(path: string) {
             starter: false,
             dnp: "Out",
           },
+          ...starters,
         ],
       },
     };
@@ -275,7 +281,6 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(stats.locator("thead th")).toHaveText([
         "選手",
         "P",
-        "S",
         "MIN",
         "PTS",
         "REB",
@@ -285,29 +290,54 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(main).not.toContainText("REB はリバウンド");
       await expect(removed).toHaveCount(0);
       await page.reload();
-      for (const name of ["ポジション", "スタメン"]) {
-        await expect(stats.getByRole("columnheader", { name })).toBeVisible();
-      }
-      await expect(stats.locator("tbody td")).toHaveText([
+      await expect(
+        stats.getByRole("columnheader", { name: "ポジション" }),
+      ).toBeVisible();
+      const checkNames = async (normal: string) => {
+        const names = stats.getByRole("rowheader");
+        await expect(
+          stats.getByRole("rowheader", { name: /（先発）$/ }),
+        ).toHaveCount(5);
+        await expect(stats.getByRole("rowheader", { name: normal })).toHaveCSS(
+          "font-weight",
+          "400",
+        );
+        expect(
+          await names.evaluateAll((cells) =>
+            cells
+              .filter((cell) => getComputedStyle(cell).fontWeight === "700")
+              .map((cell) => cell.textContent),
+          ),
+        ).toEqual(
+          await stats
+            .getByRole("rowheader", { name: /（先発）$/ })
+            .allTextContents(),
+        );
+        expect(
+          await names.evaluateAll((cells) =>
+            cells.every((cell) => cell.scrollWidth <= cell.clientWidth),
+          ),
+        ).toBe(true);
+      };
+      await checkNames("Alexandros Antetokounmpo（先発不明）");
+      await expect(
+        stats.getByRole("rowheader", { name: "Sample Player（先発）" }),
+      ).toBeVisible();
+      const rows = stats.locator("tbody tr");
+      await expect(rows.first().locator("td")).toHaveText([
         "F",
-        "◯",
         "5",
         "0",
         "0",
         "–",
-        "—",
+      ]);
+      await expect(rows.nth(1).locator("td")).toHaveText([
         "—",
         "40",
         "–",
         "–",
         "–",
       ]);
-      await expect(
-        stats.getByRole("cell", { name: "先発", exact: true }),
-      ).toHaveText("◯");
-      await expect(stats.getByRole("cell", { name: "先発不明" })).toHaveText(
-        "—",
-      );
       expect(
         await stats.locator("thead th, tbody td").evaluateAll((cells) =>
           cells.every((cell) => {
@@ -323,8 +353,8 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await fits();
       await page.locator('[data-side="away"]').tap();
       await expect(page.getByText("欠場")).toBeVisible();
-      await expect(stats.locator("tbody td")).toHaveText(["G", "", "欠場"]);
-      await expect(stats.getByRole("cell", { name: "先発以外" })).toBeEmpty();
+      await expect(rows.first().locator("td")).toHaveText(["G", "欠場"]);
+      await checkNames("Sample B（先発以外）");
       await fits();
       await page.goBack();
       await expect(main).toHaveAccessibleName("日程・結果");
