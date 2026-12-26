@@ -62,7 +62,7 @@ function fixture(path: string) {
             fga: 12,
             tpm: 0,
             tpa: 0,
-            tov: 4,
+            tov: 2,
             oreb: 2,
             dreb: 3,
             blk: 1,
@@ -71,11 +71,16 @@ function fixture(path: string) {
           {
             player: { name: "Alexandros Antetokounmpo" },
             minutes: 40,
-            fgm: 10,
-            fga: 20,
+            fgm: 12,
+            fga: 22,
+            ast: 4,
+            tov: 0,
             tpa: 3,
           },
-          ...starters.slice(1),
+          { ...starters[1], fgm: 1, fga: 1, tpm: 1, tpa: 1, ast: 1, tov: 3 },
+          { ...starters[2], fgm: 5, fga: 16, tpm: 2, tpa: 3, ast: 0, tov: 2 },
+          { ...starters[3], ast: 0, tov: 0 },
+          starters[4],
         ],
         away: [
           {
@@ -84,6 +89,7 @@ function fixture(path: string) {
             dnp: "Out",
           },
           ...starters,
+          { player: { name: "Bench Player" }, starter: false, ast: 1 },
         ],
       },
     };
@@ -311,8 +317,11 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "AST",
         "REB",
         "FG",
+        "FG%",
         "3P",
-        "TO",
+        "3P%",
+        "A/T",
+        "比率",
         "OR",
         "DR",
         "BLK",
@@ -368,8 +377,11 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "6",
         "5",
         "0/12",
+        "0.0%",
         "0/0",
-        "4",
+        "–",
+        "6/2",
+        "3.0",
         "2",
         "3",
         "1",
@@ -379,16 +391,39 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "—",
         "40",
         "–",
+        "4",
         "–",
-        "–",
-        "10/20",
+        "12/22",
+        "54.5%",
         "–/3",
+        "–",
+        "4/0",
         "–",
         "–",
         "–",
         "–",
         "–",
       ]);
+      const ratios = (i: number) =>
+        rows.nth(i).locator("td:nth-child(n+7):nth-child(-n+12)");
+      await expect(ratios(2)).toHaveText([
+        "1/1",
+        "100.0%",
+        "1/1",
+        "100.0%",
+        "1/3",
+        "0.3",
+      ]);
+      await expect(ratios(3)).toHaveText([
+        "5/16",
+        "31.3%",
+        "2/3",
+        "66.7%",
+        "0/2",
+        "0.0",
+      ]);
+      await expect(ratios(4)).toHaveText(["–", "–", "–", "–", "0/0", "–"]);
+      await expect(ratios(5)).toHaveText(Array(6).fill("–"));
       await expect(rows.last().locator("td").nth(5)).toHaveText("–");
       await expect(
         stats.getByRole("columnheader", { name: "FG 成功数／試投数" }),
@@ -435,16 +470,14 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       expect(await left()).toBe(start);
       await fits();
       await page.locator('[data-side="away"]').tap();
-      await expect(page.getByText("欠場")).toBeVisible();
-      await expect(rows.first().locator("td")).toHaveText(["G", "欠場"]);
-      await checkNames("Sample B（先発以外）");
-      await expect(rows.first().locator("td[colspan]")).toHaveAttribute(
-        "colspan",
-        "11",
-      );
-      await expect(stats.getByText("欠場")).toBeInViewport();
+      await checkNames("Sample B（欠場）");
+      await expect(
+        stats.getByRole("rowheader", { name: "Bench Player（先発以外）" }),
+      ).toHaveCSS("font-weight", "400");
+      await expect(rows.first().locator("td")).toHaveText(Array(15).fill("-"));
+      await expect(rows.first().locator("td").last()).toBeInViewport();
       await scrollToEdge(-1);
-      await expect(stats.getByText("欠場")).toBeInViewport();
+      await expect(rows.first().locator("td").first()).toBeInViewport();
       await scroll.press("ArrowRight");
       await expect
         .poll(() => scroll.evaluate((e) => e.scrollLeft))
