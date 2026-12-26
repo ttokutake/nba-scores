@@ -52,8 +52,7 @@ function calendar() {
  <button ${dayButton(shift(date, -1))} aria-label="前日">‹</button>
  <label>${label(date)} <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="4" width="16" height="14" rx="2"/><path d="M2 9H18M6 1V7M14 1V7"/></svg><input type="date" aria-label="日付を選択" min="${min}" max="${max}" value="${date}"></label>
  <button ${dayButton(shift(date, 1))} aria-label="翌日">›</button></div>
- <div class="week">${week}</div></section>
- <div class="title"><small>日本時間</small><button data-day="${today()}">今日</button><button data-reload>更新</button></div>`;
+ <div class="week">${week}</div></section>`;
 }
 function card(g: Game) {
   const club = (s: Side) =>
@@ -151,7 +150,7 @@ function detail(g: Game, recoverGame: boolean) {
   app.setAttribute("aria-labelledby", "game-title");
   app.innerHTML = `
     <div class="title">
-      <a href="#games">‹ 一覧へ</a><h1 id="game-title">試合詳細</h1><button data-reload>更新</button>
+      <a href="#games">‹ 一覧へ</a><h1 id="game-title">試合詳細</h1>
     </div>
     <section class="detail">
       <p>${label(date)}　${g.time}（日本時間）</p>
@@ -205,12 +204,9 @@ function render(refresh = false) {
   app.setAttribute("aria-labelledby", rank ? "standings-tab" : "games-tab");
   const heading = rank
     ? `
-    <div class="title">
-      <div class="switch">
-        <button data-conf="west" aria-pressed="${conference === "west"}">ウェスタン</button>
-        <button data-conf="east" aria-pressed="${conference === "east"}">イースタン</button>
-      </div>
-      <button data-reload>更新</button>
+    <div class="switch">
+      <button data-conf="west" aria-pressed="${conference === "west"}">ウェスタン</button>
+      <button data-conf="east" aria-pressed="${conference === "east"}">イースタン</button>
     </div>`
     : calendar();
   app.innerHTML = `${heading}<div id="content" aria-live="polite"></div>`;
@@ -243,7 +239,7 @@ function render(refresh = false) {
       )
       .join("");
     content.innerHTML = data.length
-      ? `<p>${data.length}試合 ・ 左がホーム ・ ${time.slice(11)} 取得</p>${links}`
+      ? `<p>${data.length}試合 ・ 左がホーム ・ ${time.slice(11)} 取得（日本時間）</p>${links}`
       : "<p>この日の試合はありません。</p>";
   };
   if (games && !refresh) show(games, fetched);
