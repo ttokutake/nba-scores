@@ -415,12 +415,22 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       const start = await left();
       const last = stats.getByRole("columnheader", { name: /STL/ });
       await expect(last).not.toBeInViewport();
-      await scroll.press("ArrowRight");
-      await expect
-        .poll(() => scroll.evaluate((e) => e.scrollLeft))
-        .toBeGreaterThan(0);
-      await scroll.hover();
-      await page.mouse.wheel(1000, 0);
+      const scrollToEdge = async (direction: 1 | -1) => {
+        await stats.locator("thead th").first().hover();
+        await expect
+          .poll(async () => {
+            await page.mouse.wheel(direction * 1000, 0);
+            return scroll.evaluate(
+              (el, sign) =>
+                sign === 1
+                  ? el.scrollWidth - el.clientWidth - el.scrollLeft
+                  : el.scrollLeft,
+              direction,
+            );
+          })
+          .toBeLessThan(1);
+      };
+      await scrollToEdge(1);
       await expect(last).toBeInViewport({ ratio: 0.95 });
       expect(await left()).toBe(start);
       await fits();
@@ -433,10 +443,12 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "11",
       );
       await expect(stats.getByText("欠場")).toBeInViewport();
-      await scroll.hover();
-      await page.mouse.wheel(-1000, 0);
-      await expect.poll(() => scroll.evaluate((e) => e.scrollLeft)).toBe(0);
+      await scrollToEdge(-1);
       await expect(stats.getByText("欠場")).toBeInViewport();
+      await scroll.press("ArrowRight");
+      await expect
+        .poll(() => scroll.evaluate((e) => e.scrollLeft))
+        .toBeGreaterThan(0);
       await fits();
       await page.goBack();
       await expect(main).toHaveAccessibleName("日程・結果");
