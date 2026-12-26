@@ -249,6 +249,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       }
       await page.locator(".game").tap();
       await expect(page.getByText("Sample Player")).toBeVisible();
+      await expect(main).not.toContainText("REB はリバウンド");
       await page.reload();
       await expect(page.locator(".players tbody td").nth(1)).toHaveText("0");
       await expect(page.locator(".players tbody td").last()).toHaveText("–");

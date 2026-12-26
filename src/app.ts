@@ -83,7 +83,7 @@ function playerTable(box: Players) {
     )
     .join("");
   return rows
-    ? `<table class="players"><thead><tr><th>選手</th><th>分</th><th>得点</th><th>REB</th><th>AST</th></tr></thead><tbody>${rows}</tbody></table><p>REB はリバウンド、AST はアシスト。– は未配信。</p>`
+    ? `<table class="players"><thead><tr><th>選手</th><th>分</th><th>得点</th><th>REB</th><th>AST</th></tr></thead><tbody>${rows}</tbody></table>`
     : "<p>選手成績は未配信です。</p>";
 }
 function standings(t: Table) {
