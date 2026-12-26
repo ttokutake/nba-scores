@@ -2,8 +2,9 @@
   "name": "nba-scores",
   "main": ".worker/index.mjs",
   "compatibility_date": "2026-12-05",
-  "workers_dev": false,
+  "workers_dev": true,
   "preview_urls": false,
+  "secrets": { "required": ["SPORTAPI_KEY"] },
   "observability": {
     "enabled": false
   },

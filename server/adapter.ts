@@ -140,7 +140,12 @@ export function standings(raw: unknown): Table {
 }
 export function players(raw: unknown, game: number): Players {
   const r = payload(raw);
-  if (obj(r.game).id !== game) throw Error("game");
+  const match = obj(r.game);
+  if (
+    match.id !== game ||
+    (match.league !== undefined && obj(match.league).slug !== "nba")
+  )
+    throw Error("game");
   const data = obj(r.data);
   const side = (v: unknown): Player[] =>
     list(v)

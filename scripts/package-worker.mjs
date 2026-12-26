@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname } from "node:path";
 
-// The static asset router would bypass the Access check in the entry.
+// Keep the origin check and the embedded assets in the same tested entry.
 const types = {
   ".html": "text/html",
   ".css": "text/css",
@@ -23,6 +23,6 @@ writeFileSync(
 import worker from "../server/worker.ts";
 export {Scores} from "../server/worker.ts";
 const files=${JSON.stringify(files)};
-export default {fetch(req,env,ctx){return worker.fetch(req,env,ctx,files)}};
+export default {fetch(req,env){return worker.fetch(req,env,files)}};
 `,
 );

@@ -23,20 +23,14 @@ export class Scores {
 }
 type Assets = Record<string, [string, string]>;
 export default {
-  async fetch(
-    req: Request,
-    env: Env,
-    ctx: { access?: object },
-    assets: Assets,
-  ) {
+  async fetch(req: Request, env: Env, assets: Assets) {
     const url = new URL(req.url);
     const headers = {
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
     };
     if (
-      url.protocol !== "https:" ||
-      !ctx.access ||
+      url.origin !== "https://nba-scores.tadatoshi-tokutake.workers.dev" ||
       (url.pathname.startsWith("/api/") &&
         req.headers.get("Sec-Fetch-Site") === "cross-site")
     ) {

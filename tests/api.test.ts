@@ -1,13 +1,21 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { afterEach, beforeEach, test, vi } from "vitest";
 import { games, players, standings } from "../server/adapter.ts";
-import { Gateway, memoryGateway } from "../server/api.ts";
+import { type Budget, Gateway, memoryGateway } from "../server/api.ts";
 import worker, { Scores } from "../server/worker.ts";
-import { codes, japan } from "../src/model.ts";
+import { codes, japan, shift } from "../src/model.ts";
 
 const date = "2026-12-26";
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(date));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 const path = `/api/games/${date}`;
-const request = (route = path) => new Request(`https://example.test${route}`);
+const request = (route = path) =>
+  new Request(`https://nba-scores.tadatoshi-tokutake.workers.dev${route}`);
 const base = { success: true, date, tz: "Asia/Tokyo" };
 const envelope = { ...base, data: [] };
 
@@ -179,6 +187,7 @@ test("429 pauses all paths and never relays upstream body", async () => {
 });
 
 test("errors consume quota, including concurrent reservations", async () => {
+  vi.setSystemTime(new Date("2026-12-31T00:00Z"));
   for (const limits of [
     { day: 949, month: 1000 },
     { day: 5, month: 6799 },
@@ -222,7 +231,144 @@ test("Worker entry delegates to one object and fails closed without a key", asyn
         ),
     },
   };
-  const response = await worker.fetch(request(), env, { access: {} }, {});
+  const response = await worker.fetch(request(), env, {});
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { error: "unconfigured" });
+});
+
+test("only known NBA box scores are eligible, including after the list changes", async () => {
+  const box = (n: number) => request(`/api/games/${n}/players`);
+  let calls = 0;
+  const gateway = memoryGateway(async (url) => {
+    calls++;
+    if (String(url).endsWith("/1/players"))
+      return Response.json({
+        success: true,
+        game: { id: 1, league: { slug: "nba" } },
+        data: { home: [], away: [] },
+      });
+    return Response.json(
+      {
+        ...base,
+        data:
+          calls === 1
+            ? [
+                { ...fixtures[0], status: "FT" },
+                fixtures[1],
+                { ...fixtures[2], status: "FT", has_boxscore: false },
+              ]
+            : [],
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  });
+  assert.equal((await gateway.handle(box(1), "dummy")).status, 404);
+  await gateway.handle(request(), "dummy");
+  for (const n of [2, 3, 9999])
+    assert.equal((await gateway.handle(box(n), "dummy")).status, 404);
+  assert.equal((await gateway.handle(box(1), "dummy")).status, 200);
+  await gateway.handle(request(), "dummy");
+  assert.equal((await gateway.handle(box(1), "dummy")).status, 404);
+  assert.equal(calls, 3);
+  assert.throws(() =>
+    games(
+      { ...base, data: [{ ...fixtures[0], league: { slug: "other" } }] },
+      date,
+    ),
+  );
+  assert.throws(() =>
+    players(
+      {
+        success: true,
+        game: { id: 1, league: { slug: "other" } },
+        data: { home: [], away: [] },
+      },
+      1,
+    ),
+  );
+});
+
+test("JST window, shared extra budget across restarts, and UTC reset", async () => {
+  let calls = 0;
+  let stored: Budget | undefined;
+  const restart = () =>
+    new Gateway(
+      {
+        get: async () => stored,
+        put: async (_, v) => {
+          stored = v;
+        },
+      },
+      async () => {
+        calls++;
+        return new Response(null, { status: 500 });
+      },
+    );
+  const gateway = restart();
+  const read = (days: number, g = gateway) =>
+    g.handle(request(`/api/games/${shift(date, days)}`), "dummy");
+  for (const d of [-366, 181]) assert.equal((await read(d)).status, 404);
+  assert.equal(calls, 0);
+  for (const d of [-365, 180]) assert.equal((await read(d)).status, 502);
+  assert.equal((await read(180)).status, 502);
+  assert.equal(calls, 2);
+  for (let d = 1; d <= 78; d++) await read(d);
+  const next = restart();
+  assert.equal((await read(79, next)).status, 429);
+  assert.equal(calls, 80);
+  assert.equal((await read(0, next)).status, 502);
+  assert.equal(calls, 81);
+  vi.setSystemTime(new Date(shift(date, 1)));
+  assert.equal((await read(79, next)).status, 502);
+  assert.equal(stored?.day, 1);
+  assert.equal(stored?.month, 82);
+});
+
+test("monthly pacing reserves later days, including UTC month rollover", async () => {
+  vi.setSystemTime(new Date("2026-12-01T23:59:59Z"));
+  let stored = { date: "2026-12-01", day: 219, month: 219, until: 0 };
+  const gateway = new Gateway(
+    {
+      get: async () => stored,
+      put: async (_, v) => {
+        stored = v;
+      },
+    },
+    async () => new Response(null, { status: 500 }),
+  );
+  const read = () => gateway.handle(request("/api/standings"), "dummy");
+  const limited = await read();
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get("Retry-After"), "1");
+  vi.setSystemTime(new Date("2026-12-02"));
+  assert.equal((await read()).status, 502);
+  assert.equal(stored.month, 220);
+  vi.setSystemTime(new Date("2027-01-01"));
+  assert.equal((await read()).status, 502);
+  assert.equal(stored.month, 1);
+});
+
+test("the upstream cache policy takes priority over local TTLs", async () => {
+  for (const directive of [
+    "no-store",
+    "private",
+    "no-cache",
+    "max-age=0",
+    "max-age=90, s-maxage=2",
+  ]) {
+    let calls = 0;
+    const gateway = memoryGateway(async () => {
+      calls++;
+      return Response.json(envelope, {
+        headers: { "Cache-Control": directive, Age: "1" },
+      });
+    });
+    const read = () => gateway.handle(request(), "dummy");
+    await read();
+    await read();
+    assert.equal(calls, directive.startsWith("max-age=90") ? 1 : 2);
+    vi.setSystemTime(new Date(Date.now() + 1000));
+    await read();
+    assert.equal(calls, directive.startsWith("max-age=90") ? 2 : 3);
+  }
 });
