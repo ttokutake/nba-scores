@@ -285,12 +285,18 @@ thead th {
 tbody :is(td, th) {
   border-top: 1px solid var(--line);
 }
+.rank th:first-child {
+  width: 11%;
+}
 .rank :is(td, th):nth-child(2) {
-  width: 37%;
+  width: 43%;
   text-align: left;
 }
 .rank :is(td, th):nth-child(5) {
-  width: 16%;
+  width: 14%;
+}
+.rank th:last-child {
+  width: 18%;
 }
 .players th:first-child {
   width: 44%;

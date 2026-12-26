@@ -31,10 +31,10 @@ function fixture(path: string) {
         table: codes.slice(i * 15, i * 15 + 15).map((abbreviation, j) => ({
           team: { abbreviation },
           position: j + 1,
-          won: 23 - j,
-          lost: 7 + j,
-          win_pct: (23 - j) / 30,
-          games_behind: j,
+          won: j === 14 ? 11 : 82 - j * 5,
+          lost: j * 5,
+          win_pct: j === 14 ? 11 / 81 : (82 - j * 5) / 82,
+          games_behind: j === 14 ? 70.5 : j * 5,
           last10: "6-4",
           streak: "W2",
         })),
@@ -236,13 +236,13 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await page.route(`**${games}`, (route) => route.abort(), { times: 1 });
       await page.getByLabel("翌日").tap();
       await page.getByRole("button", { name: "再試行" }).tap();
-      await expect(page.locator(".game")).toContainText("12:00");
+      await expect(page.locator(".game")).toContainText("12:00 開始");
       await expect(page).toHaveTitle("NBAスコア");
       await expect(page.locator("body")).not.toContainText("NBAスコア");
       const main = page.getByRole("main");
       await expect(main).toHaveAccessibleName("日程・結果");
       await expect(main).not.toContainText("日程・結果");
-      await expect(main).toContainText("日本時間");
+      await expect(main).not.toContainText(/\d+試合|左がホーム|取得/);
       await expect(removed).toHaveCount(0);
       await fits();
       if (width === 320) {
@@ -254,6 +254,9 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       }
       await page.locator(".game").tap();
       await expect(page.getByText("Sample Player")).toBeVisible();
+      await expect(main.getByText(/12:00/)).toHaveCount(1);
+      await expect(main).toContainText("12:00（日本時間）");
+      await expect(main).toContainText("左がホーム");
       await expect(main).not.toContainText("REB はリバウンド");
       await expect(removed).toHaveCount(0);
       await page.reload();
@@ -272,6 +275,15 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(main).not.toContainText(/順位表|差は首位|日本時間/);
       await expect(main.getByText("2026-27", { exact: true })).toBeVisible();
       await expect(main.locator("time")).toHaveText("2026-12-26 16:30 更新");
+      const gap = main.getByRole("columnheader", { name: "ゲーム差" });
+      await expect(gap).toBeVisible();
+      expect(
+        await gap.evaluate((cell) => {
+          const range = document.createRange();
+          range.selectNodeContents(cell);
+          return range.getClientRects().length;
+        }),
+      ).toBe(1);
       const tabs = page.locator("[data-conf]");
       await expect(tabs).toHaveText(["ウェスタン", "イースタン"]);
       await expect(tabs.first()).toHaveAttribute("aria-pressed", "true");
