@@ -56,9 +56,25 @@ function fixture(path: string) {
             starter: true,
             pts: 0,
             minutes: 5,
-            reb: 0,
+            reb: 5,
+            ast: 6,
+            fgm: 0,
+            fga: 12,
+            tpm: 0,
+            tpa: 0,
+            tov: 4,
+            oreb: 2,
+            dreb: 3,
+            blk: 1,
+            stl: 0,
           },
-          { player: { name: "Alexandros Antetokounmpo" }, minutes: 40 },
+          {
+            player: { name: "Alexandros Antetokounmpo" },
+            minutes: 40,
+            fgm: 10,
+            fga: 20,
+            tpa: 3,
+          },
           ...starters.slice(1),
         ],
         away: [
@@ -217,7 +233,16 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
       const r = await current.dispatchFetch(url.href);
-      const body = await r.text();
+      let body = await r.text();
+      if (
+        url.pathname === games &&
+        page.viewportSize()?.width === 390 &&
+        r.ok
+      ) {
+        const schedule = JSON.parse(body);
+        schedule.data[0].venue = " ";
+        body = JSON.stringify(schedule);
+      }
       expect(body).not.toContain(testKey);
       expect(body).not.toContain("sensitive");
       await route.fulfill({
@@ -283,10 +308,22 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "P",
         "MIN",
         "PTS",
-        "REB",
         "AST",
+        "REB",
+        "FG",
+        "3P",
+        "TO",
+        "OR",
+        "DR",
+        "BLK",
+        "STL",
       ]);
-      await expect(main).toContainText("左がホーム");
+      await expect(main).not.toContainText("左がホーム");
+      await expect(main.locator(".detail > p")).toHaveCount(
+        width === 390 ? 1 : 2,
+      );
+      if (width !== 390)
+        await expect(main.getByText("Arena", { exact: true })).toBeVisible();
       await expect(main).not.toContainText("REB はリバウンド");
       await expect(removed).toHaveCount(0);
       await page.reload();
@@ -328,8 +365,15 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "F",
         "5",
         "0",
+        "6",
+        "5",
+        "0/12",
+        "0/0",
+        "4",
+        "2",
+        "3",
+        "1",
         "0",
-        "–",
       ]);
       await expect(rows.nth(1).locator("td")).toHaveText([
         "—",
@@ -337,7 +381,18 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "–",
         "–",
         "–",
+        "10/20",
+        "–/3",
+        "–",
+        "–",
+        "–",
+        "–",
+        "–",
       ]);
+      await expect(rows.last().locator("td").nth(5)).toHaveText("–");
+      await expect(
+        stats.getByRole("columnheader", { name: "FG 成功数／試投数" }),
+      ).toBeVisible();
       expect(
         await stats.locator("thead th, tbody td").evaluateAll((cells) =>
           cells.every((cell) => {
@@ -351,10 +406,37 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         ),
       ).toBe(true);
       await fits();
+      const scroll = main.getByRole("region", {
+        name: "選手成績の横スクロール",
+      });
+      const nameCell = rows.first().getByRole("rowheader");
+      const left = () =>
+        nameCell.evaluate((cell) => cell.getBoundingClientRect().left);
+      const start = await left();
+      const last = stats.getByRole("columnheader", { name: /STL/ });
+      await expect(last).not.toBeInViewport();
+      await scroll.press("ArrowRight");
+      await expect
+        .poll(() => scroll.evaluate((e) => e.scrollLeft))
+        .toBeGreaterThan(0);
+      await scroll.hover();
+      await page.mouse.wheel(1000, 0);
+      await expect(last).toBeInViewport({ ratio: 0.95 });
+      expect(await left()).toBe(start);
+      await fits();
       await page.locator('[data-side="away"]').tap();
       await expect(page.getByText("欠場")).toBeVisible();
       await expect(rows.first().locator("td")).toHaveText(["G", "欠場"]);
       await checkNames("Sample B（先発以外）");
+      await expect(rows.first().locator("td[colspan]")).toHaveAttribute(
+        "colspan",
+        "11",
+      );
+      await expect(stats.getByText("欠場")).toBeInViewport();
+      await scroll.hover();
+      await page.mouse.wheel(-1000, 0);
+      await expect.poll(() => scroll.evaluate((e) => e.scrollLeft)).toBe(0);
+      await expect(stats.getByText("欠場")).toBeInViewport();
       await fits();
       await page.goBack();
       await expect(main).toHaveAccessibleName("日程・結果");

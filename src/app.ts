@@ -74,19 +74,42 @@ function periodTable(g: Game) {
     periods.map((i) => `<td>${stat(g[s].periods[i])}</td>`).join("");
   return `<table class="period"><thead><tr><th></th>${periods.map((i) => `<th>${i < 4 ? `${i + 1}Q` : `延${i - 3}`}</th>`).join("")}</tr></thead><tbody>${sides.map((s) => `<tr><th>${g[s].code}</th>${cells(s)}</tr>`).join("")}</tbody></table>`;
 }
+function shots(made: number | null, attempted: number | null) {
+  return made == null && attempted == null
+    ? "–"
+    : `${stat(made)}/${stat(attempted)}`;
+}
 function playerTable(box: Players) {
   const rows = box[side]
     .map((p) => {
       const name = esc(p.name);
       const status =
         p.starter == null ? "先発不明" : p.starter ? "先発" : "先発以外";
+      const values = [
+        p.min,
+        p.pts,
+        p.ast,
+        p.reb,
+        shots(p.fgm, p.fga),
+        shots(p.tpm, p.tpa),
+        p.tov,
+        p.oreb,
+        p.dreb,
+        p.blk,
+        p.stl,
+      ];
+      const cells = p.dnp
+        ? `<td colspan="${values.length}"><span>欠場</span></td>`
+        : values.map((v) => `<td>${v ?? "–"}</td>`).join("");
       return `<tr><th scope="row" aria-label="${name}（${status}）" class="${p.starter ? "starter" : ""}">${name}</th>
         <td>${esc(p.position ?? "—")}</td>
-        ${p.dnp ? '<td colspan="4">欠場</td>' : [p.min, p.pts, p.reb, p.ast].map((v) => `<td>${stat(v)}</td>`).join("")}</tr>`;
+        ${cells}</tr>`;
     })
     .join("");
   return rows
-    ? `<table class="players" aria-label="選手成績"><thead><tr><th>選手</th><th aria-label="ポジション">P</th><th>MIN</th><th>PTS</th><th>REB</th><th>AST</th></tr></thead><tbody>${rows}</tbody></table>`
+    ? `<table class="players" aria-label="選手成績"><thead><tr><th>選手</th><th aria-label="ポジション">P</th><th>MIN</th><th>PTS</th><th>AST</th><th>REB</th>
+      <th aria-label="FG 成功数／試投数">FG</th><th aria-label="3P 成功数／試投数">3P</th>
+      <th aria-label="TO ターンオーバー">TO</th><th aria-label="OR オフェンスリバウンド">OR</th><th aria-label="DR ディフェンスリバウンド">DR</th><th aria-label="BLK ブロック">BLK</th><th aria-label="STL スティール">STL</th></tr></thead><tbody>${rows}</tbody></table>`
     : "<p>選手成績は未配信です。</p>";
 }
 function standings(t: Table) {
@@ -156,7 +179,7 @@ function detail(g: Game, recoverGame: boolean) {
     <section class="detail">
       <p>${label(date)}　${g.time} 開始</p>
       ${card(g, "detail")}
-      <p>左がホーム　${esc(g.venue)}</p>
+      ${g.venue.trim() ? `<p>${esc(g.venue)}</p>` : ""}
       ${periodTable(g)}
     </section>
     <section id="box" aria-label="選手成績" aria-live="polite"></section>`;
@@ -169,7 +192,7 @@ function detail(g: Game, recoverGame: boolean) {
     `games/${g.id}/players`,
     box,
     (data) => {
-      box.innerHTML = `<div class="switch">${toggles}</div><div id="stats"></div>`;
+      box.innerHTML = `<div class="switch">${toggles}</div><div id="stats" role="region" aria-label="選手成績の横スクロール" tabindex="0"></div>`;
       const stats = element("#stats");
       stats.innerHTML = playerTable(data);
       const buttons = box.querySelectorAll<HTMLButtonElement>("[data-side]");

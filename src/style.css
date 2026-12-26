@@ -291,10 +291,50 @@ tbody :is(td, th) {
 .rank th:last-child {
   width: 18%;
 }
+#stats:has(table) {
+  isolation: isolate;
+  border: 1px solid var(--line);
+  --name-width: clamp(116px, 36vw, 184px);
+  --shot-width: clamp(50px, 14vw, 64px);
+  --stat-width: clamp(34px, 10vw, 44px);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border-radius: 16px;
+}
+#stats:focus-visible {
+  outline: 3px solid #3766b6;
+}
+.players {
+  border: none;
+  min-width: calc(
+    var(--name-width) +
+    10 *
+    var(--stat-width) +
+    2 *
+    var(--shot-width)
+  );
+}
+.players th:nth-child(7),
+.players th:nth-child(8) {
+  width: var(--shot-width);
+}
 .players th:first-child {
-  width: 44%;
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: white;
+  border-right: 1px solid var(--line);
+  width: var(--name-width);
   text-align: left;
   padding-left: 10px;
+}
+.players td[colspan] {
+  text-align: left;
+}
+.players td[colspan] span {
+  position: sticky;
+  left: calc(var(--name-width) + var(--stat-width) + 6px);
+  margin-left: 6px;
 }
 .players tbody th:first-child {
   font-weight: 400;
