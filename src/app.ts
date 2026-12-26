@@ -31,7 +31,7 @@ const esc = (s: string) =>
     .replaceAll('"', "&quot;");
 const stat = (v: number | null | undefined) => v ?? "–";
 let date = today();
-let conference: "east" | "west" = "east";
+let conference: "east" | "west" = "west";
 let side: Side = "home";
 let games: Game[] | undefined;
 let fetched = "";
@@ -205,8 +205,8 @@ function render(refresh = false) {
     ? `
     <div class="title"><h2>順位表</h2><button data-reload>更新</button></div>
     <div class="switch">
-      <button data-conf="east" aria-pressed="${conference === "east"}">イースタン</button>
       <button data-conf="west" aria-pressed="${conference === "west"}">ウェスタン</button>
+      <button data-conf="east" aria-pressed="${conference === "east"}">イースタン</button>
     </div>`
     : calendar();
   app.innerHTML = `${heading}<div id="content" aria-live="polite"></div>`;
