@@ -49,6 +49,7 @@ export type Game = Record<Side, Team> & {
   box: boolean;
 };
 export type Row = {
+  logo: string | null;
   code: Code;
   rank: number;
   w: number | null;

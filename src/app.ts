@@ -53,13 +53,15 @@ function calendar() {
  <button ${dayButton(shift(date, 1))} aria-label="翌日">›</button></div>
  <div class="week">${week}</div></section>`;
 }
+function teamLogo(logo: string | null) {
+  return logo
+    ? `<img class="logo" src="${esc(logo)}" width="18" height="18" alt="" referrerpolicy="no-referrer" loading="lazy">`
+    : "";
+}
 function card(g: Game, view: "list" | "detail") {
   const club = (s: Side) => {
     const { code, logo } = g[s];
-    const image = logo
-      ? `<img src="${esc(logo)}" width="18" height="18" alt="" referrerpolicy="no-referrer" loading="lazy">`
-      : "";
-    return `<span class="team">${image}<span><b>${code}</b>${code === "POR" ? "トレイル<wbr>ブレイザーズ" : teams[code]}</span></span>`;
+    return `<span class="team">${teamLogo(logo)}<span><b>${code}</b>${code === "POR" ? "トレイル<wbr>ブレイザーズ" : teams[code]}</span></span>`;
   };
   const score =
     g.home.score !== null ||
@@ -74,10 +76,10 @@ function card(g: Game, view: "list" | "detail") {
 function periodTable(g: Game) {
   const size = Math.max(g.home.periods.length, g.away.periods.length);
   if (!size) return "";
-  const periods = Array.from({ length: size }, (_, i) => i);
+  const periods = Array.from({ length: Math.max(4, size) }, (_, i) => i);
   const cells = (s: Side) =>
     periods.map((i) => `<td>${stat(g[s].periods[i])}</td>`).join("");
-  return `<table class="period"><thead><tr><th></th>${periods.map((i) => `<th>${i < 4 ? `${i + 1}Q` : `延${i - 3}`}</th>`).join("")}</tr></thead><tbody>${sides.map((s) => `<tr><th>${g[s].code}</th>${cells(s)}</tr>`).join("")}</tbody></table>`;
+  return `<div class="period"><table aria-label="クォーター別得点"><thead><tr><th></th>${periods.map((i) => `<th>${i < 4 ? `${i + 1}Q` : `延${i - 3}`}</th>`).join("")}<th>合計</th></tr></thead><tbody>${sides.map((s) => `<tr><th>${g[s].code}</th>${cells(s)}<td>${stat(g[s].score)}</td></tr>`).join("")}</tbody></table></div>`;
 }
 function combinedStat(a: number | null, b: number | null, percent = false) {
   if (a == null && b == null) return "–";
@@ -88,7 +90,7 @@ function combinedStat(a: number | null, b: number | null, percent = false) {
   } else if (percent && a === 0 && b === 0) {
     result = "0%";
   }
-  return `${stat(a)}/${stat(b)} | ${result}`;
+  return `<span class="ratio"><span>${stat(a)}</span>/<span>${stat(b)}</span> | <span>${result}</span></span>`;
 }
 function playerTable(box: Players) {
   const rows = box[side]
@@ -132,7 +134,7 @@ function standings(t: Table) {
   const rows = t[conference];
   if (!rows.length) return "<p>順位は未配信です。</p>";
   const row = (r: Row) =>
-    `<tr><td>${r.rank}</td><th>${teams[r.code]}<small>${r.last ? `直近 ${esc(r.last)}` : ""} ${esc(r.streak)}</small></th><td>${stat(r.w)}</td><td>${stat(r.l)}</td><td>${r.pct?.toFixed(3).replace(/^0/, "") ?? "–"}</td><td>${stat(r.gb)}</td></tr>`;
+    `<tr><td>${r.rank}</td><th><span class="rank-team">${teamLogo(r.logo)}<span>${teams[r.code]}<small>${r.last ? `直近 ${esc(r.last)}` : ""} ${esc(r.streak)}</small></span></span></th><td>${stat(r.w)}</td><td>${stat(r.l)}</td><td>${r.pct?.toFixed(3).replace(/^0/, "") ?? "–"}</td><td>${stat(r.gb)}</td></tr>`;
   return `${rows.length !== 15 ? "<p>一部のチームが未配信です。</p>" : ""}
  <table class="rank"><thead><tr><th>順位</th><th>チーム</th><th>勝</th><th>敗</th><th>勝率</th><th>ゲーム差</th></tr></thead><tbody>${rows.map(row).join("")}</tbody></table>`;
 }

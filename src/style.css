@@ -223,14 +223,20 @@ li b {
 .team:last-child {
   flex-direction: row-reverse;
 }
-.team img {
+.team > span {
+  flex: 1;
+}
+.logo {
   flex: none;
   width: clamp(18px, 5vw, 28px);
   height: auto;
   aspect-ratio: 1;
   object-fit: contain;
 }
-.team img.unavailable {
+.detail .logo {
+  width: clamp(28px, 8vw, 44px);
+}
+.logo.unavailable {
   visibility: hidden;
 }
 .team b {
@@ -296,18 +302,49 @@ thead th {
 tbody :is(td, th) {
   border-top: 1px solid var(--line);
 }
+.period {
+  overflow-x: auto;
+  border-radius: 0 0 16px 16px;
+}
+.period table {
+  table-layout: auto;
+  white-space: nowrap;
+  border: none;
+  border-top: 1px solid var(--line);
+}
+.period th {
+  min-width: 32px;
+  padding-inline: 5px;
+}
+.period td:where(:last-child) {
+  font-weight: 700;
+}
 .rank th:first-child {
-  width: 11%;
+  width: 9.5%;
 }
 .rank :is(td, th):nth-child(2) {
-  width: 43%;
+  width: 47%;
   text-align: left;
 }
 .rank :is(td, th):nth-child(5) {
-  width: 14%;
+  width: 12.5%;
 }
 .rank th:last-child {
-  width: 18%;
+  width: 17.5%;
+}
+.rank-team {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  text-wrap: balance;
+}
+@media (max-width: 350px) {
+  .rank-team > span {
+    letter-spacing: -0.075em;
+  }
+  .rank-team small {
+    letter-spacing: normal;
+  }
 }
 #stats:has(table) {
   isolation: isolate;
@@ -344,6 +381,17 @@ tbody :is(td, th) {
 .players td {
   white-space: nowrap;
 }
+.ratio > span {
+  display: inline-block;
+  width: 2ch;
+  text-align: right;
+}
+.ratio > span:last-child {
+  width: 6ch;
+}
+.players td:nth-child(9) .ratio > span:last-child {
+  width: 3.6ch;
+}
 .players th:first-child {
   position: sticky;
   left: 0;
@@ -359,11 +407,6 @@ tbody :is(td, th) {
 }
 .players tbody th.starter {
   font-weight: 700;
-}
-.detail table {
-  border: none;
-  border-top: 1px solid var(--line);
-  border-radius: 0 0 16px 16px;
 }
 button:focus-visible,
 a:focus-visible,

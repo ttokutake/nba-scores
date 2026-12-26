@@ -19,6 +19,10 @@ const games = `/api/games/${date}`;
 const testKey = "synthetic-key";
 const upstream = "https://sportapi.ai/api/basketball/";
 
+const teamIds = [
+  19, 30, 7, 14, 27, 26, 21, 28, 9, 17, 1, 10, 2, 25, 34, 24, 11, 16, 18, 33, 5,
+  20, 12, 3, 15, 6, 31, 32, 22, 29,
+];
 function fixture(path: string) {
   if (path === "standings/nba") {
     return {
@@ -29,7 +33,7 @@ function fixture(path: string) {
       data: ["Eastern Conference", "Western Conference"].map((group, i) => ({
         group,
         table: codes.slice(i * 15, i * 15 + 15).map((abbreviation, j) => ({
-          team: { abbreviation },
+          team: { abbreviation, id: teamIds[i * 15 + j] },
           position: j + 1,
           won: j === 14 ? 11 : 82 - j * 5,
           lost: j * 5,
@@ -257,7 +261,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     await page.clock.setFixedTime(new Date(`${yesterday}T03:00:00Z`));
     await page.route("**/*", async (route) => {
       const url = new URL(route.request().url());
-      if ([31, 12].some((id) => url.href === `${upstream}teams/${id}/logo`)) {
+      if (teamIds.some((id) => url.href === `${upstream}teams/${id}/logo`)) {
         const headers = route.request().headers();
         expect(headers.referer).toBeUndefined();
         expect(headers["x-api-key"]).toBeUndefined();
@@ -371,6 +375,10 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         await fits();
       };
       await checkLogos();
+      const scheduleSize = await main
+        .locator(".logo")
+        .first()
+        .evaluate((img) => img.getBoundingClientRect().width);
       if (width === 320) {
         // Eviction between the schedule and opening a game must not break the link.
         await mf.setOptions(options(true));
@@ -382,9 +390,28 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(page.getByText("Sample Player")).toBeVisible();
       await expect(main.getByText(/12:00/)).toHaveCount(1);
       await expect(main).toHaveAccessibleName("試合詳細");
+      expect(
+        await main
+          .locator(".logo")
+          .first()
+          .evaluate((img) => img.getBoundingClientRect().width),
+      ).toBeGreaterThan(scheduleSize);
       await checkLogos();
       await expect(main).not.toContainText(/試合詳細|一覧へ|日本時間|選手成績/);
       await expect(main).toContainText("12:00 開始");
+      const periods = main.getByRole("table", { name: "クォーター別得点" });
+      await expect(periods.locator("thead th")).toHaveText([
+        "",
+        "1Q",
+        "2Q",
+        "3Q",
+        "4Q",
+        "合計",
+      ]);
+      await expect(periods.locator("tbody td:last-child")).toHaveText([
+        "102",
+        "100",
+      ]);
       const stats = main.getByRole("table", { name: "選手成績" });
       await expect(stats.locator("thead th")).toHaveText([
         "選手",
@@ -499,12 +526,48 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
             const range = document.createRange();
             range.selectNodeContents(cell);
             return (
-              range.getClientRects().length <= 1 &&
-              cell.scrollWidth <= cell.clientWidth
+              new Set(
+                Array.from(range.getClientRects(), (rect) =>
+                  Math.round(rect.top + rect.height / 2),
+                ),
+              ).size <= 1 && cell.scrollWidth <= cell.clientWidth
             );
           }),
         ),
       ).toBe(true);
+      for (const column of [7, 8, 9]) {
+        const spreads = await rows
+          .locator(`td:nth-child(${column})`)
+          .evaluateAll((cells) => {
+            const positions = new Map<string, number[]>();
+            for (const cell of cells) {
+              const walker = document.createTreeWalker(
+                cell,
+                NodeFilter.SHOW_TEXT,
+              );
+              const range = document.createRange();
+              while (walker.nextNode()) {
+                const node = walker.currentNode;
+                for (const [i, char] of Array.from(
+                  node.textContent ?? "",
+                ).entries()) {
+                  if (!"/|%".includes(char)) continue;
+                  range.setStart(node, i);
+                  range.setEnd(node, i + 1);
+                  const xs = positions.get(char) ?? [];
+                  xs.push(range.getBoundingClientRect().left);
+                  positions.set(char, xs);
+                }
+              }
+            }
+            return Array.from(
+              positions.values(),
+              (xs) => Math.max(...xs) - Math.min(...xs),
+            );
+          });
+        expect(spreads).toHaveLength(column === 9 ? 2 : 3);
+        expect(Math.max(...spreads)).toBeLessThan(1);
+      }
       await fits();
       const scroll = main.getByRole("region", {
         name: "選手成績の横スクロール",
@@ -556,7 +619,17 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(page.locator(".rank tbody tr")).toHaveCount(15);
       await page.reload();
       await expect(main).toHaveAccessibleName("順位表");
-      await expect(main.locator("img")).toHaveCount(0);
+      const rankLogos = main.locator(".rank-team img");
+      await expect(rankLogos).toHaveCount(15);
+      await expect(rankLogos.first()).toHaveCSS(
+        "visibility",
+        width === 390 ? "hidden" : "visible",
+      );
+      expect(
+        await rankLogos
+          .first()
+          .evaluate((img) => img.getBoundingClientRect().width),
+      ).toBe(scheduleSize);
       await expect(removed).toHaveCount(0);
       await expect(main).not.toContainText(/順位表|差は首位|日本時間/);
       await expect(main.getByText("2026-27", { exact: true })).toBeVisible();
@@ -581,6 +654,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await tabs.last().tap();
       await expect(tabs.last()).toHaveAttribute("aria-pressed", "true");
       await expect(page.locator(".rank tbody")).toContainText("セルティックス");
+      await expect(rankLogos).toHaveCount(15);
       await fits();
       await tabs.first().tap();
       await expect(page.locator(".rank tbody")).toContainText("ウォリアーズ");
