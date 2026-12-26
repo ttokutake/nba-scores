@@ -101,9 +101,8 @@ function ratios(p: Player) {
     combinedStat(p.ast, p.tov),
   ];
 }
-function sizeRatios(stats: HTMLElement, box: Players) {
-  // Size both teams together so switching sides keeps the columns in place.
-  const rows = [...box.home, ...box.away].filter((p) => !p.dnp).map(ratios);
+function sizeRatios(stats: HTMLElement, players: Player[]) {
+  const rows = players.filter((p) => !p.dnp).map(ratios);
   for (const [i, key] of ["fg", "three", "at"].entries()) {
     let fraction = 2;
     let digits = 1;
@@ -113,11 +112,12 @@ function sizeRatios(stats: HTMLElement, box: Players) {
       fraction = Math.max(fraction, value.fraction.length - 1);
       digits = Math.max(digits, value.result.split(/[.%]/)[0].length);
     }
-    const rate = key === "at" ? `${digits + 1.6}ch` : `calc(${digits}ch + 1em)`;
-    stats.style.setProperty(`--${key}-rate`, rate);
+    // Let the font determine the exact width of the decimal point and %.
+    const sample = "0".repeat(digits) + (key === "at" ? ".0" : "%");
+    stats.style.setProperty(`--${key}-sample`, `"${sample}"`);
     stats.style.setProperty(
       `--${key}-width`,
-      `calc(${fraction}ch + ${rate} + 2.25em)`,
+      `calc(${fraction + digits}ch + ${key === "at" ? 2.7 : 2.8}em)`,
     );
   }
 }
@@ -140,7 +140,7 @@ function playerTable(box: Players) {
         p.reb,
         ...ratios(p).map((value) =>
           value
-            ? `<span class="ratio">${value.fraction} | <span>${value.result}</span></span>`
+            ? `<span class="ratio"><span>${value.fraction}</span> | <span>${value.result}</span></span>`
             : "–",
         ),
         p.oreb,
@@ -243,15 +243,18 @@ function detail(g: Game, recoverGame: boolean) {
     (data) => {
       box.innerHTML = `<div class="switch">${toggles}</div><div id="stats" role="region" aria-label="選手成績の横スクロール" tabindex="0"></div>`;
       const stats = element("#stats");
-      sizeRatios(stats, data);
-      stats.innerHTML = playerTable(data);
+      const showPlayers = () => {
+        sizeRatios(stats, data[side]);
+        stats.innerHTML = playerTable(data);
+      };
+      showPlayers();
       const buttons = box.querySelectorAll<HTMLButtonElement>("[data-side]");
       for (const button of buttons) {
         button.onclick = () => {
           side = button.dataset.side as Side;
           for (const item of buttons)
             item.setAttribute("aria-pressed", String(item === button));
-          stats.innerHTML = playerTable(data);
+          showPlayers();
         };
       }
     },
@@ -264,18 +267,21 @@ function render(refresh = false) {
   request?.abort();
   request = new AbortController();
   const rank = location.hash === "#standings";
-  document.querySelectorAll("nav a").forEach((link, i) => {
-    link.setAttribute("aria-current", rank === (i === 1) ? "page" : "false");
-  });
-
   const route = location.hash.match(/^#games\/(20\d\d-\d\d-\d\d)\/(\d+)$/);
+  const tab = rank ? "standings-tab" : "games-tab";
+  for (const link of document.querySelectorAll("nav a")) {
+    link.setAttribute(
+      "aria-current",
+      !route && link.id === tab ? "page" : "false",
+    );
+  }
   if (route && validDay(route[1]) && date !== route[1]) {
     date = route[1];
     games = undefined;
   }
   const selected = Number(route?.[2]);
   app.removeAttribute("aria-label");
-  app.setAttribute("aria-labelledby", rank ? "standings-tab" : "games-tab");
+  app.setAttribute("aria-labelledby", tab);
   const heading = rank
     ? `
     <div class="standings-info"></div>
