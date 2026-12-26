@@ -34,7 +34,6 @@ let date = today();
 let conference: "east" | "west" = "west";
 let side: Side = "home";
 let games: Game[] | undefined;
-let fetched = "";
 let table: Table | undefined;
 let request: AbortController;
 
@@ -54,7 +53,7 @@ function calendar() {
  <button ${dayButton(shift(date, 1))} aria-label="翌日">›</button></div>
  <div class="week">${week}</div></section>`;
 }
-function card(g: Game) {
+function card(g: Game, view: "list" | "detail") {
   const club = (s: Side) =>
     `<span class="team"><b>${g[s].code}</b>${g[s].code === "POR" ? "トレイル<wbr>ブレイザーズ" : teams[g[s].code]}</span>`;
   const score =
@@ -63,7 +62,8 @@ function card(g: Game) {
     g.live ||
     g.status.endsWith("終了");
   return `<span class="match">${club("home")}<span class="center">
- ${score ? `<small>${g.time}</small>` : ""}<strong>${score ? `${stat(g.home.score)} <i>–</i> ${stat(g.away.score)}` : g.time}</strong>
+ ${view === "list" && score ? `<small>${g.time} 開始</small>` : ""}
+ ${score ? `<strong>${stat(g.home.score)} <i>–</i> ${stat(g.away.score)}</strong>` : view === "list" ? `<strong>${g.time}</strong>` : ""}
  <small class="${g.live ? "live" : ""}">${esc(g.status)}</small></span>${club("away")}</span>`;
 }
 function periodTable(g: Game) {
@@ -91,7 +91,7 @@ function standings(t: Table) {
   const row = (r: Row) =>
     `<tr><td>${r.rank}</td><th>${teams[r.code]}<small>${r.last ? `直近 ${esc(r.last)}` : ""} ${esc(r.streak)}</small></th><td>${stat(r.w)}</td><td>${stat(r.l)}</td><td>${r.pct?.toFixed(3).replace(/^0/, "") ?? "–"}</td><td>${stat(r.gb)}</td></tr>`;
   return `${rows.length !== 15 ? "<p>一部のチームが未配信です。</p>" : ""}
- <table class="rank"><thead><tr><th>順位</th><th>チーム</th><th>勝</th><th>敗</th><th>勝率</th><th>差</th></tr></thead><tbody>${rows.map(row).join("")}</tbody></table>`;
+ <table class="rank"><thead><tr><th>順位</th><th>チーム</th><th>勝</th><th>敗</th><th>勝率</th><th>ゲーム差</th></tr></thead><tbody>${rows.map(row).join("")}</tbody></table>`;
 }
 function directory() {
   const start = conference === "east" ? 0 : 15;
@@ -120,7 +120,7 @@ function notice(code: string, rank: boolean) {
 async function load<T>(
   path: string,
   element: HTMLElement,
-  show: (value: T, time: string) => void,
+  show: (value: T) => void,
   rank = false,
   recoverGame = false,
 ) {
@@ -130,7 +130,7 @@ async function load<T>(
     const response = await fetch(`/api/${path}`, { signal });
     const body = await response.json();
     if (signal.aborted) return;
-    if (response.ok) show(body.data, body.fetchedAt);
+    if (response.ok) show(body.data);
     // A sleeping Durable Object may have lost its in-memory game list.
     else if (recoverGame && body.error === "game") render(true);
     else element.innerHTML = notice(body.error, rank);
@@ -153,7 +153,7 @@ function detail(g: Game, recoverGame: boolean) {
     </div>
     <section class="detail">
       <p>${label(date)}　${g.time}（日本時間）</p>
-      ${card(g)}
+      ${card(g, "detail")}
       <p>左がホーム　${esc(g.venue)}</p>
       ${periodTable(g)}
     </section>
@@ -224,23 +224,20 @@ function render(refresh = false) {
     else load<Table>("standings", content, showStandings, true);
     return;
   }
-  const show = (data: Game[], time: string) => {
+  const show = (data: Game[]) => {
     games = data;
-    fetched = time;
     const match = data.find((g) => g.id === selected);
     if (match) return detail(match, !refresh);
     const links = data
       .map(
         (g) => `
-      <a class="game" href="#games/${date}/${g.id}">${card(g)}</a>
+      <a class="game" href="#games/${date}/${g.id}">${card(g, "list")}</a>
     `,
       )
       .join("");
-    content.innerHTML = data.length
-      ? `<p>${data.length}試合 ・ 左がホーム ・ ${time.slice(11)} 取得（日本時間）</p>${links}`
-      : "<p>この日の試合はありません。</p>";
+    content.innerHTML = links || "<p>この日の試合はありません。</p>";
   };
-  if (games && !refresh) show(games, fetched);
+  if (games && !refresh) show(games);
   else load<Game[]>(`games/${date}`, content, show);
 }
 
