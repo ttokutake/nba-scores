@@ -108,10 +108,7 @@ jobs:
 
   publish:
     needs: [verify, e2e]
-    # Keep disabled until main protection, direct deployment and production approval.
     if: >-
-      false &&
-      vars.NBA_DEPLOY_ENABLED == 'true' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       github.ref_protected && github.run_attempt == '1' &&
       github.repository == 'ttokutake/nba-scores'

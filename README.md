@@ -51,12 +51,14 @@ CHROMIUM_PATH=/usr/bin/chromium pnpm test:e2e
 - 上流の429では全経路で待機し、502に変換した失敗は同一経路で30秒間抑制します。永続化するのは回数と待機期限のみです。再起動、キャッシュ禁止、集中アクセスで共有枠を使い切る場合があります。利用者別の保証はありません。
 - [Workers Free](https://developers.cloudflare.com/workers/platform/limits/) のリクエストは1日10万件、CPU は1件10msです。[Durable Objects Free](https://developers.cloudflare.com/durable-objects/platform/pricing/) にも別途1日10万件などの制限があります。静的ファイルも Worker を通り、上流に送らない要求も Cloudflare の枠を使います。
 
-## 一般公開の準備
+## 本番配信
 
-配信先は `https://nba-scores.tadatoshi-tokutake.workers.dev/` だけです。Access は不要です。プレビューと追加ルートは無効です。**CI の publish は固定で無効**です。Wrangler の設定自体は公開用なので、手元から deploy しないでください。
+[GitHub Actions](.github/workflows/ci.yml) から Wrangler で `https://nba-scores.tadatoshi-tokutake.workers.dev/` に直接配信します。ログインは不要です。プレビューと追加ルートは無効です。
 
-1. push 前に Cloudflare の対象 Worker の Settings → Build を確認します。GitHub Actions から直接配信するため、Workers Builds の Git 接続や本番・プレビューの自動配信を併用しません。GitHub App の連携だけでは自動配信の有無は分かりません。
-2. GitHub で main に PR、最新化必須の `verify`、CodeQL のマージ保護を設定し、削除と強制 push を禁止します。CodeQL はエラーとセキュリティ High 以上をブロックします。PR で Dependency Review を確認します。
-3. 本番操作の承認後に対象 Worker `nba-scores` の存在を確認します。未作成なら管理者が Git 未接続・公開ルートなしで先に用意します。Settings → Variables and Secrets に `SPORTAPI_KEY` を Secret として本人が登録します。名前だけを Wrangler の必須設定に含めています。`Scores` は初回配信の SQLite マイグレーションで作成します。
-4. GitHub の Environment `cloudflare-production` は main 限定にし、変数 `CLOUDFLARE_ACCOUNT_ID` と Secret `CLOUDFLARE_DEPLOY_TOKEN` を設定します。[アカウント所有トークン](https://developers.cloudflare.com/workers/authorization/) は Individual Workers の `nba-scores` だけに Editor を付与します。GitHub に SportAPI のキーは渡しません。
-5. 設定確認と配信承認後にリポジトリ変数 `NBA_DEPLOY_ENABLED` を `true` にし、固定無効条件を外す PR をマージします。保護された main の最新 SHA の初回 push 実行で、verify と同じ SHA の CodeQL 成功、Workers Builds との競合なし、検証済みファイルの SHA-256 一致を要求します。配信後は公開 URL からログインなしで画面と API を確認します。
+配信対象は保護された `main` への push に対する初回実行だけです。同じコミットで `verify` と CodeQL が成功し、workerd で検証した成果物の SHA-256 が一致することを確認します。配信直前に `main` が別のコミットに進んでいた場合や Workers Builds のチェックがある場合は停止します。
+
+### 初回設定
+
+1. GitHub で `main` に PR、最新化必須の `verify`、CodeQL のマージ保護を設定し、削除と強制 push を禁止します。CodeQL はエラーとセキュリティ High 以上をブロックします。PR で Dependency Review を確認します。
+2. Cloudflare の対象 Worker `nba-scores` で Settings → Build の Git 接続を外し、Workers Builds との二重配信を防ぎます。Settings → Variables and Secrets に `SPORTAPI_KEY` を Secret として登録します。`Scores` は初回配信の SQLite マイグレーションで作成します。
+3. GitHub のリポジトリ変数に `CLOUDFLARE_ACCOUNT_ID` を登録します。`main` 限定の Environment `cloudflare-production` に Secret `CLOUDFLARE_DEPLOY_TOKEN` を設定します。[アカウント所有トークン](https://developers.cloudflare.com/workers/authorization/) は Individual Workers の `nba-scores` だけに Editor を付与します。GitHub に SportAPI のキーは渡しません。
