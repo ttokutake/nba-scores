@@ -42,14 +42,33 @@ function fixture(path: string) {
     };
   }
   if (path === "games/2/players") {
+    const starters = Array.from({ length: 5 }, (_, i) => ({
+      player: { name: `Christopher Alexander-Washington ${i}`, position: "C" },
+      starter: true,
+    }));
     return {
       success: true,
       game: { id: 2 },
       data: {
         home: [
-          { player: { name: "Sample Player" }, pts: 0, minutes: 5, reb: 0 },
+          {
+            player: { name: "Sample Player", position: "F" },
+            starter: true,
+            pts: 0,
+            minutes: 5,
+            reb: 0,
+          },
+          { player: { name: "Alexandros Antetokounmpo" }, minutes: 40 },
+          ...starters.slice(1),
         ],
-        away: [{ player: { name: "Sample B" }, dnp: "Out" }],
+        away: [
+          {
+            player: { name: "Sample B", position: "G" },
+            starter: false,
+            dnp: "Out",
+          },
+          ...starters,
+        ],
       },
     };
   }
@@ -261,6 +280,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       const stats = main.getByRole("table", { name: "選手成績" });
       await expect(stats.locator("thead th")).toHaveText([
         "選手",
+        "P",
         "MIN",
         "PTS",
         "REB",
@@ -270,11 +290,72 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(main).not.toContainText("REB はリバウンド");
       await expect(removed).toHaveCount(0);
       await page.reload();
-      await expect(page.locator(".players tbody td").nth(1)).toHaveText("0");
-      await expect(page.locator(".players tbody td").last()).toHaveText("–");
+      await expect(
+        stats.getByRole("columnheader", { name: "ポジション" }),
+      ).toBeVisible();
+      const checkNames = async (normal: string) => {
+        const names = stats.getByRole("rowheader");
+        await expect(
+          stats.getByRole("rowheader", { name: /（先発）$/ }),
+        ).toHaveCount(5);
+        await expect(stats.getByRole("rowheader", { name: normal })).toHaveCSS(
+          "font-weight",
+          "400",
+        );
+        expect(
+          await names.evaluateAll((cells) =>
+            cells
+              .filter((cell) => getComputedStyle(cell).fontWeight === "700")
+              .map((cell) => cell.textContent),
+          ),
+        ).toEqual(
+          await stats
+            .getByRole("rowheader", { name: /（先発）$/ })
+            .allTextContents(),
+        );
+        expect(
+          await names.evaluateAll((cells) =>
+            cells.every((cell) => cell.scrollWidth <= cell.clientWidth),
+          ),
+        ).toBe(true);
+      };
+      await checkNames("Alexandros Antetokounmpo（先発不明）");
+      await expect(
+        stats.getByRole("rowheader", { name: "Sample Player（先発）" }),
+      ).toBeVisible();
+      const rows = stats.locator("tbody tr");
+      await expect(rows.first().locator("td")).toHaveText([
+        "F",
+        "5",
+        "0",
+        "0",
+        "–",
+      ]);
+      await expect(rows.nth(1).locator("td")).toHaveText([
+        "—",
+        "40",
+        "–",
+        "–",
+        "–",
+      ]);
+      expect(
+        await stats.locator("thead th, tbody td").evaluateAll((cells) =>
+          cells.every((cell) => {
+            const range = document.createRange();
+            range.selectNodeContents(cell);
+            return (
+              range.getClientRects().length <= 1 &&
+              cell.scrollWidth <= cell.clientWidth
+            );
+          }),
+        ),
+      ).toBe(true);
       await fits();
       await page.locator('[data-side="away"]').tap();
       await expect(page.getByText("欠場")).toBeVisible();
+      await expect(rows.first().locator("td")).toHaveText(["G", "欠場"]);
+      await checkNames("Sample B（先発以外）");
+      await fits();
       await page.goBack();
       await expect(main).toHaveAccessibleName("日程・結果");
       await expect(page.locator(".game")).toContainText("12:00 開始");

@@ -65,6 +65,8 @@ export type Table = {
 };
 export type Player = {
   name: string;
+  position: string | null;
+  starter: boolean | null;
   dnp: boolean;
   min: number | null;
   pts: number | null;

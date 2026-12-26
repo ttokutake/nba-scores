@@ -296,6 +296,12 @@ tbody :is(td, th) {
   text-align: left;
   padding-left: 10px;
 }
+.players tbody th:first-child {
+  font-weight: 400;
+}
+.players tbody th.starter {
+  font-weight: 700;
+}
 .detail table {
   border: none;
   border-top: 1px solid var(--line);
