@@ -56,6 +56,28 @@ test("Christmas in Japan, including the UTC date boundary", () => {
   );
 });
 
+test("logos require a matching NBA team, provider ID and exact HTTPS URL", () => {
+  const logo = "https://sportapi.ai/api/basketball/teams/16/logo";
+  const parse = (id: number, logo_url?: string) =>
+    games(
+      {
+        ...base,
+        data: [{ ...fixtures[0], home: { abbreviation: "GS", id, logo_url } }],
+      },
+      date,
+    )[0].home.logo;
+  assert.equal(parse(16, logo), logo);
+  assert.equal(parse(30, logo), null);
+  assert.equal(parse(16), null);
+  for (const url of [
+    `${logo}?key=x`,
+    logo.replace("sportapi.ai", "sportapi.ai.invalid"),
+    logo.replace("/16/", "/30/"),
+    logo.replace("https:", "http:"),
+  ])
+    assert.equal(parse(16, url), null);
+});
+
 test("zero, missing and finished scores", () => {
   const [live, final] = games(
     {

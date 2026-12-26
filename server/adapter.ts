@@ -43,10 +43,46 @@ function teamCode(v: unknown) {
   if (!codes.includes(code)) throw Error("team");
   return code;
 }
+// SportAPI NBA IDs, keyed by the normalized abbreviations used by the app.
+const logoIds: Record<Code, number> = {
+  ATL: 19,
+  BKN: 7,
+  BOS: 30,
+  CHA: 14,
+  CHI: 27,
+  CLE: 26,
+  DAL: 24,
+  DEN: 11,
+  DET: 21,
+  GSW: 16,
+  HOU: 18,
+  IND: 28,
+  LAC: 33,
+  LAL: 5,
+  MEM: 20,
+  MIA: 9,
+  MIL: 17,
+  MIN: 12,
+  NOP: 3,
+  NYK: 1,
+  OKC: 15,
+  ORL: 10,
+  PHI: 2,
+  PHX: 6,
+  POR: 31,
+  SAS: 22,
+  SAC: 32,
+  TOR: 25,
+  UTA: 29,
+  WSH: 34,
+};
 function team(v: unknown, played: boolean): Team {
   const t = obj(v);
+  const code = teamCode(t);
+  const logo = `https://sportapi.ai/api/basketball/teams/${logoIds[code]}/logo`;
   return {
-    code: teamCode(t),
+    code,
+    logo: t.id === logoIds[code] && t.logo_url === logo ? logo : null,
     score: played ? num(t.score) : null,
     periods: played ? list(t.periods ?? []).map(num) : [],
   };

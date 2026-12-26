@@ -56,8 +56,9 @@ export default {
       headers: {
         ...headers,
         "Content-Type": `${file[0]}; charset=utf-8`,
+        "Referrer-Policy": "no-referrer",
         "Content-Security-Policy":
-          "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+          "default-src 'self'; img-src 'self' https://sportapi.ai/api/basketball/teams/; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
       },
     });
   },
