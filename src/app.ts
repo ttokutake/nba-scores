@@ -74,42 +74,53 @@ function periodTable(g: Game) {
     periods.map((i) => `<td>${stat(g[s].periods[i])}</td>`).join("");
   return `<table class="period"><thead><tr><th></th>${periods.map((i) => `<th>${i < 4 ? `${i + 1}Q` : `延${i - 3}`}</th>`).join("")}</tr></thead><tbody>${sides.map((s) => `<tr><th>${g[s].code}</th>${cells(s)}</tr>`).join("")}</tbody></table>`;
 }
-function shots(made: number | null, attempted: number | null) {
-  return made == null && attempted == null
-    ? "–"
-    : `${stat(made)}/${stat(attempted)}`;
+function pair(a: number | null, b: number | null) {
+  return a == null && b == null ? "–" : `${stat(a)}/${stat(b)}`;
+}
+function ratio(a: number | null, b: number | null, percent = false) {
+  if (a == null || b == null || b <= 0) return "–";
+  const tenths = Math.round((a * (percent ? 1000 : 10)) / b);
+  return (tenths / 10).toFixed(1) + (percent ? "%" : "");
 }
 function playerTable(box: Players) {
   const rows = box[side]
     .map((p) => {
       const name = esc(p.name);
-      const status =
-        p.starter == null ? "先発不明" : p.starter ? "先発" : "先発以外";
+      const status = p.dnp
+        ? "欠場"
+        : p.starter == null
+          ? "先発不明"
+          : p.starter
+            ? "先発"
+            : "先発以外";
       const values = [
+        esc(p.position ?? "—"),
         p.min,
         p.pts,
         p.ast,
         p.reb,
-        shots(p.fgm, p.fga),
-        shots(p.tpm, p.tpa),
-        p.tov,
+        pair(p.fgm, p.fga),
+        ratio(p.fgm, p.fga, true),
+        pair(p.tpm, p.tpa),
+        ratio(p.tpm, p.tpa, true),
+        pair(p.ast, p.tov),
+        ratio(p.ast, p.tov),
         p.oreb,
         p.dreb,
         p.blk,
         p.stl,
       ];
-      const cells = p.dnp
-        ? `<td colspan="${values.length}"><span>欠場</span></td>`
-        : values.map((v) => `<td>${v ?? "–"}</td>`).join("");
-      return `<tr><th scope="row" aria-label="${name}（${status}）" class="${p.starter ? "starter" : ""}">${name}</th>
-        <td>${esc(p.position ?? "—")}</td>
+      const cells = values
+        .map((v) => `<td>${p.dnp ? "-" : (v ?? "–")}</td>`)
+        .join("");
+      return `<tr><th scope="row" aria-label="${name}（${status}）" class="${!p.dnp && p.starter ? "starter" : ""}">${name}</th>
         ${cells}</tr>`;
     })
     .join("");
   return rows
     ? `<table class="players" aria-label="選手成績"><thead><tr><th>選手</th><th aria-label="ポジション">P</th><th>MIN</th><th>PTS</th><th>AST</th><th>REB</th>
-      <th aria-label="FG 成功数／試投数">FG</th><th aria-label="3P 成功数／試投数">3P</th>
-      <th aria-label="TO ターンオーバー">TO</th><th aria-label="OR オフェンスリバウンド">OR</th><th aria-label="DR ディフェンスリバウンド">DR</th><th aria-label="BLK ブロック">BLK</th><th aria-label="STL スティール">STL</th></tr></thead><tbody>${rows}</tbody></table>`
+      <th aria-label="FG 成功数／試投数">FG</th><th>FG%</th><th aria-label="3P 成功数／試投数">3P</th><th>3P%</th>
+      <th aria-label="A/T アシスト数／ターンオーバー数">A/T</th><th aria-label="比率 アシスト数をターンオーバー数で割った値">比率</th><th aria-label="OR オフェンスリバウンド">OR</th><th aria-label="DR ディフェンスリバウンド">DR</th><th aria-label="BLK ブロック">BLK</th><th aria-label="STL スティール">STL</th></tr></thead><tbody>${rows}</tbody></table>`
     : "<p>選手成績は未配信です。</p>";
 }
 function standings(t: Table) {
