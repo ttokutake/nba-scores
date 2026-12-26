@@ -213,6 +213,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       ).toBe(true);
+    const removed = page.getByRole("button", { name: /^(今日|更新)$/ });
     for (const width of [320, 390, 768]) {
       await page.setViewportSize({ width, height: 844 });
       current = empty;
@@ -228,17 +229,21 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await page.getByRole("link", { name: "日程・結果" }).tap();
       await page.getByLabel("前日").tap();
       await expect(page.getByLabel("日付を選択")).toHaveValue(shift(date, -2));
-      await page.getByText("今日", { exact: true }).tap();
+      await page.reload();
       await expect(page.getByLabel("日付を選択")).toHaveValue(yesterday);
       current = mf;
       await page.goto(origin);
+      await page.route(`**${games}`, (route) => route.abort(), { times: 1 });
       await page.getByLabel("翌日").tap();
+      await page.getByRole("button", { name: "再試行" }).tap();
       await expect(page.locator(".game")).toContainText("12:00");
       await expect(page).toHaveTitle("NBAスコア");
       await expect(page.locator("body")).not.toContainText("NBAスコア");
       const main = page.getByRole("main");
       await expect(main).toHaveAccessibleName("日程・結果");
       await expect(main).not.toContainText("日程・結果");
+      await expect(main).toContainText("日本時間");
+      await expect(removed).toHaveCount(0);
       await fits();
       if (width === 320) {
         // Eviction between the schedule and opening a game must not break the link.
@@ -250,6 +255,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await page.locator(".game").tap();
       await expect(page.getByText("Sample Player")).toBeVisible();
       await expect(main).not.toContainText("REB はリバウンド");
+      await expect(removed).toHaveCount(0);
       await page.reload();
       await expect(page.locator(".players tbody td").nth(1)).toHaveText("0");
       await expect(page.locator(".players tbody td").last()).toHaveText("–");
@@ -259,7 +265,10 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await page.goBack();
       await expect(page.getByLabel("日付を選択")).toHaveValue(date);
       await page.getByRole("link", { name: "順位表" }).tap();
+      await expect(page.locator(".rank tbody tr")).toHaveCount(15);
+      await page.reload();
       await expect(main).toHaveAccessibleName("順位表");
+      await expect(removed).toHaveCount(0);
       await expect(main).not.toContainText(/順位表|差は首位/);
       await expect(main).toContainText("2026-12-26 16:30 更新");
       const tabs = page.locator("[data-conf]");

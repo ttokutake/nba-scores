@@ -65,6 +65,7 @@ ul {
 }
 .calendar {
   padding: 8px 8px 12px;
+  margin-bottom: 12px;
 }
 .dates {
   justify-content: space-between;
@@ -120,9 +121,6 @@ small {
   color: white;
   box-shadow: none;
 }
-.title > small {
-  margin-right: auto;
-}
 .rank small {
   font-size: 11px;
 }
@@ -130,11 +128,10 @@ small {
   color: #ffac82;
 }
 .title {
-  min-height: 56px;
+  margin-bottom: 10px;
 }
 h1 {
   font-size: 19px;
-  margin-right: auto;
 }
 nav a {
   flex: 1;
@@ -145,7 +142,6 @@ nav a {
   border-top: 3px solid transparent;
 }
 .dates button,
-.title > button,
 .title a,
 .notice a,
 [role="alert"] button {
@@ -158,7 +154,6 @@ nav a {
   border-radius: 10px;
   color: #205782;
 }
-.title > button,
 .title a,
 .notice a,
 [role="alert"] button {
@@ -233,10 +228,6 @@ i {
   padding: 4px;
   border-radius: 13px;
   margin-bottom: 14px;
-}
-.title > .switch {
-  flex: 1;
-  margin-bottom: 0;
 }
 .switch button {
   flex: 1;
