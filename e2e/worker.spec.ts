@@ -255,7 +255,17 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await page.locator(".game").tap();
       await expect(page.getByText("Sample Player")).toBeVisible();
       await expect(main.getByText(/12:00/)).toHaveCount(1);
-      await expect(main).toContainText("12:00（日本時間）");
+      await expect(main).toHaveAccessibleName("試合詳細");
+      await expect(main).not.toContainText(/試合詳細|一覧へ|日本時間|選手成績/);
+      await expect(main).toContainText("12:00 開始");
+      const stats = main.getByRole("table", { name: "選手成績" });
+      await expect(stats.locator("thead th")).toHaveText([
+        "選手",
+        "MIN",
+        "PTS",
+        "REB",
+        "AST",
+      ]);
       await expect(main).toContainText("左がホーム");
       await expect(main).not.toContainText("REB はリバウンド");
       await expect(removed).toHaveCount(0);
@@ -266,6 +276,8 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await page.locator('[data-side="away"]').tap();
       await expect(page.getByText("欠場")).toBeVisible();
       await page.goBack();
+      await expect(main).toHaveAccessibleName("日程・結果");
+      await expect(page.locator(".game")).toContainText("12:00 開始");
       await expect(page.getByLabel("日付を選択")).toHaveValue(date);
       await page.getByRole("link", { name: "順位表" }).tap();
       await expect(page.locator(".rank tbody tr")).toHaveCount(15);
