@@ -53,7 +53,7 @@ function calendar() {
  <label>${label(date)} <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="4" width="16" height="14" rx="2"/><path d="M2 9H18M6 1V7M14 1V7"/></svg><input type="date" aria-label="日付を選択" min="${min}" max="${max}" value="${date}"></label>
  <button ${dayButton(shift(date, 1))} aria-label="翌日">›</button></div>
  <div class="week">${week}</div></section>
- <div class="title"><h2>日程・結果</h2><button data-day="${today()}">今日</button><button data-reload>更新</button></div>`;
+ <div class="title"><small>日本時間</small><button data-day="${today()}">今日</button><button data-reload>更新</button></div>`;
 }
 function card(g: Game) {
   const club = (s: Side) =>
@@ -91,13 +91,13 @@ function standings(t: Table) {
   if (!rows.length) return "<p>順位は未配信です。</p>";
   const row = (r: Row) =>
     `<tr><td>${r.rank}</td><th>${teams[r.code]}<small>${r.last ? `直近 ${esc(r.last)}` : ""} ${esc(r.streak)}</small></th><td>${stat(r.w)}</td><td>${stat(r.l)}</td><td>${r.pct?.toFixed(3).replace(/^0/, "") ?? "–"}</td><td>${stat(r.gb)}</td></tr>`;
-  return `<p>${esc(t.season)}　${t.updated ? `${t.updated.replace("T", " ")} 更新` : ""}</p>
+  return `<p>${esc(t.season)}　${t.updated ? `${t.updated.replace("T", " ")} 更新（日本時間）` : ""}</p>
  ${rows.length !== 15 ? "<p>一部のチームが未配信です。</p>" : ""}
- <table class="rank"><thead><tr><th>順位</th><th>チーム</th><th>勝</th><th>敗</th><th>勝率</th><th>差</th></tr></thead><tbody>${rows.map(row).join("")}</tbody></table><p>差は首位とのゲーム差。直近は最大10試合の勝敗、W は連勝、L は連敗。</p>`;
+ <table class="rank"><thead><tr><th>順位</th><th>チーム</th><th>勝</th><th>敗</th><th>勝率</th><th>差</th></tr></thead><tbody>${rows.map(row).join("")}</tbody></table>`;
 }
 function directory() {
   const start = conference === "east" ? 0 : 15;
-  return `<h3>所属チーム</h3><ul>${codes
+  return `<h2>所属チーム</h2><ul>${codes
     .slice(start, start + 15)
     .map((c) => `<li><b>${c}</b>${teams[c]}</li>`)
     .join("")}</ul>`;
@@ -111,7 +111,7 @@ function notice(code: string, rank: boolean) {
  <path stroke="#ee622c" stroke-width="4" d="M87 39H125"/>
  <circle cx="48" cy="56" r="19" fill="#ff884d"/><path d="M30 51L66 61M43 74L53 38M32 65Q52 58 39 40M56 73Q43 55 64 47M24 27L31 33M43 19L44 26M20 43L14 41"/>
  </svg>
- <h3>データ接続の準備中です</h3><p>時間をおいてお試しください。</p>
+ <h2>データ接続の準備中です</h2><p>時間をおいてお試しください。</p>
  ${rank ? "" : '<a href="#standings">東西のチームを見る →</a>'}</section>${rank ? directory() : ""}`;
   const message: Record<string, string> = {
     limit: "利用上限に達しました。時間をおいてお試しください。",
@@ -148,17 +148,18 @@ function detail(g: Game, recoverGame: boolean) {
         `<button data-side="${s}" aria-pressed="${side === s}">${teams[g[s].code]}</button>`,
     )
     .join("");
+  app.setAttribute("aria-labelledby", "game-title");
   app.innerHTML = `
     <div class="title">
-      <a href="#games">‹ 一覧へ</a><h2>試合詳細</h2><button data-reload>更新</button>
+      <a href="#games">‹ 一覧へ</a><h1 id="game-title">試合詳細</h1><button data-reload>更新</button>
     </div>
     <section class="detail">
-      <p>${label(date)}　${g.time}</p>
+      <p>${label(date)}　${g.time}（日本時間）</p>
       ${card(g)}
       <p>左がホーム　${esc(g.venue)}</p>
       ${periodTable(g)}
     </section>
-    <h3>選手成績</h3>
+    <h2>選手成績</h2>
     <div id="box" aria-live="polite"></div>`;
   const box = element("#box");
   if (!g.box) {
@@ -201,12 +202,15 @@ function render(refresh = false) {
     games = undefined;
   }
   const selected = Number(route?.[2]);
+  app.setAttribute("aria-labelledby", rank ? "standings-tab" : "games-tab");
   const heading = rank
     ? `
-    <div class="title"><h2>順位表</h2><button data-reload>更新</button></div>
-    <div class="switch">
-      <button data-conf="west" aria-pressed="${conference === "west"}">ウェスタン</button>
-      <button data-conf="east" aria-pressed="${conference === "east"}">イースタン</button>
+    <div class="title">
+      <div class="switch">
+        <button data-conf="west" aria-pressed="${conference === "west"}">ウェスタン</button>
+        <button data-conf="east" aria-pressed="${conference === "east"}">イースタン</button>
+      </div>
+      <button data-reload>更新</button>
     </div>`
     : calendar();
   app.innerHTML = `${heading}<div id="content" aria-live="polite"></div>`;

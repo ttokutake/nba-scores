@@ -24,7 +24,8 @@ function fixture(path: string) {
     return {
       success: true,
       league: { slug: "nba" },
-      season: "test",
+      season: "2026-27",
+      updated_at: "2026-12-26T07:30:00Z",
       data: ["Eastern Conference", "Western Conference"].map((group, i) => ({
         group,
         table: codes.slice(i * 15, i * 15 + 15).map((abbreviation, j) => ({
@@ -233,6 +234,11 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await page.goto(origin);
       await page.getByLabel("翌日").tap();
       await expect(page.locator(".game")).toContainText("12:00");
+      await expect(page).toHaveTitle("NBAスコア");
+      await expect(page.locator("body")).not.toContainText("NBAスコア");
+      const main = page.getByRole("main");
+      await expect(main).toHaveAccessibleName("日程・結果");
+      await expect(main).not.toContainText("日程・結果");
       await fits();
       if (width === 320) {
         // Eviction between the schedule and opening a game must not break the link.
@@ -252,6 +258,9 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await page.goBack();
       await expect(page.getByLabel("日付を選択")).toHaveValue(date);
       await page.getByRole("link", { name: "順位表" }).tap();
+      await expect(main).toHaveAccessibleName("順位表");
+      await expect(main).not.toContainText(/順位表|差は首位/);
+      await expect(main).toContainText("2026-12-26 16:30 更新");
       const tabs = page.locator("[data-conf]");
       await expect(tabs).toHaveText(["ウェスタン", "イースタン"]);
       await expect(tabs.first()).toHaveAttribute("aria-pressed", "true");
