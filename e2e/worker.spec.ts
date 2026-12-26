@@ -101,7 +101,14 @@ function fixture(path: string) {
             dnp: "Out",
           },
           ...starters,
-          { player: { name: "Bench Player" }, starter: false, ast: 1 },
+          {
+            player: { name: "Bench Player" },
+            starter: false,
+            ast: 12,
+            tov: 1,
+            fgm: 1,
+            fga: 8,
+          },
         ],
       },
     };
@@ -477,7 +484,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "0",
         "6",
         "5",
-        "0/12 | 0.0%",
+        "0/12 | 0%",
         "0/0 | 0%",
         "6/2 | 3.0",
         "2",
@@ -491,7 +498,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "–",
         "4",
         "–",
-        "12/22 | 54.5%",
+        "12/22 | 55%",
         "–/3 | –",
         "4/0 | –",
         "–",
@@ -502,13 +509,13 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       const ratios = (i: number) =>
         rows.nth(i).locator("td:nth-child(n+7):nth-child(-n+9)");
       await expect(ratios(2)).toHaveText([
-        "12/12 | 100.0%",
-        "10/10 | 100.0%",
+        "12/12 | 100%",
+        "10/10 | 100%",
         "1/3 | 0.3",
       ]);
       await expect(ratios(3)).toHaveText([
-        "5/16 | 31.3%",
-        "2/3 | 66.7%",
+        "5/16 | 31%",
+        "2/3 | 67%",
         "0/2 | 0.0",
       ]);
       await expect(ratios(4)).toHaveText(["0/0 | 0%", "–", "0/0 | –"]);
@@ -551,7 +558,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
                 for (const [i, char] of Array.from(
                   node.textContent ?? "",
                 ).entries()) {
-                  if (!"/|%".includes(char)) continue;
+                  if (!"|%".includes(char)) continue;
                   range.setStart(node, i);
                   range.setEnd(node, i + 1);
                   const xs = positions.get(char) ?? [];
@@ -565,7 +572,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
               (xs) => Math.max(...xs) - Math.min(...xs),
             );
           });
-        expect(spreads).toHaveLength(column === 9 ? 2 : 3);
+        expect(spreads).toHaveLength(column === 9 ? 1 : 2);
         expect(Math.max(...spreads)).toBeLessThan(1);
       }
       await fits();
@@ -597,7 +604,19 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(last).toBeInViewport({ ratio: 0.95 });
       expect(await left()).toBe(start);
       await fits();
+      const tableWidth = await stats.evaluate(
+        (t) => t.getBoundingClientRect().width,
+      );
       await page.locator('[data-side="away"]').tap();
+      await expect(rows.last().locator("td:nth-child(7)")).toHaveText(
+        "1/8 | 13%",
+      );
+      await expect(rows.last().locator("td:nth-child(9)")).toHaveText(
+        "12/1 | 12.0",
+      );
+      expect(await stats.evaluate((t) => t.getBoundingClientRect().width)).toBe(
+        tableWidth,
+      );
       await checkNames("Sample B（欠場）");
       await expect(
         stats.getByRole("rowheader", { name: "Bench Player（先発以外）" }),
