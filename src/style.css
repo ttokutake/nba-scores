@@ -203,6 +203,11 @@ p {
   margin-bottom: 10px;
 }
 .team {
+  text-wrap: balance;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   font-size: clamp(12px, 3.35vw, 16px);
   font-weight: 650;
   overflow-wrap: anywhere;
@@ -214,6 +219,19 @@ b {
 }
 li b {
   width: 40px;
+}
+.team:last-child {
+  flex-direction: row-reverse;
+}
+.team img {
+  flex: none;
+  width: clamp(18px, 5vw, 28px);
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+.team img.unavailable {
+  visibility: hidden;
 }
 .team b {
   display: block;
@@ -295,7 +313,8 @@ tbody :is(td, th) {
   isolation: isolate;
   border: 1px solid var(--line);
   --name-width: clamp(116px, 36vw, 184px);
-  --wide-stat: clamp(56px, 16vw, 70px);
+  --shot-width: clamp(94px, 27.5vw, 118px);
+  --at-width: clamp(78px, 23vw, 98px);
   --stat-width: clamp(34px, 10vw, 44px);
   overflow-x: auto;
   overscroll-behavior-x: contain;
@@ -310,12 +329,20 @@ tbody :is(td, th) {
     var(--name-width) +
     9 *
     var(--stat-width) +
-    6 *
-    var(--wide-stat)
+    2 *
+    var(--shot-width) +
+    var(--at-width)
   );
 }
-.players th:nth-child(n + 7):where(:nth-child(-n + 12)) {
-  width: var(--wide-stat);
+.players th:nth-child(7),
+.players th:nth-child(8) {
+  width: var(--shot-width);
+}
+.players th:nth-child(9) {
+  width: var(--at-width);
+}
+.players td {
+  white-space: nowrap;
 }
 .players th:first-child {
   position: sticky;
@@ -366,7 +393,4 @@ nav div {
 nav [aria-current="page"] {
   border-color: var(--accent);
   color: var(--ink);
-}
-.team {
-  text-wrap: balance;
 }

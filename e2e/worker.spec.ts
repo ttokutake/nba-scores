@@ -77,9 +77,17 @@ function fixture(path: string) {
             tov: 0,
             tpa: 3,
           },
-          { ...starters[1], fgm: 1, fga: 1, tpm: 1, tpa: 1, ast: 1, tov: 3 },
+          {
+            ...starters[1],
+            fgm: 12,
+            fga: 12,
+            tpm: 10,
+            tpa: 10,
+            ast: 1,
+            tov: 3,
+          },
           { ...starters[2], fgm: 5, fga: 16, tpm: 2, tpa: 3, ast: 0, tov: 2 },
-          { ...starters[3], ast: 0, tov: 0 },
+          { ...starters[3], fgm: 0, fga: 0, ast: 0, tov: 0 },
           starters[4],
         ],
         away: [
@@ -107,8 +115,20 @@ function fixture(path: string) {
           status: "FT",
           has_boxscore: true,
           venue: "Arena",
-          home: { abbreviation: "POR", score: 102, periods: [20, 20, 30, 32] },
-          away: { abbreviation: "MIN", score: 100, periods: [20, 20, 30, 30] },
+          home: {
+            abbreviation: "POR",
+            id: 31,
+            logo_url: `${upstream}teams/31/logo`,
+            score: 102,
+            periods: [20, 20, 30, 32],
+          },
+          away: {
+            abbreviation: "MIN",
+            id: 12,
+            logo_url: `${upstream}teams/12/logo`,
+            score: 100,
+            periods: [20, 20, 30, 30],
+          },
         },
       ],
     };
@@ -237,6 +257,19 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     await page.clock.setFixedTime(new Date(`${yesterday}T03:00:00Z`));
     await page.route("**/*", async (route) => {
       const url = new URL(route.request().url());
+      if ([31, 12].some((id) => url.href === `${upstream}teams/${id}/logo`)) {
+        const headers = route.request().headers();
+        expect(headers.referer).toBeUndefined();
+        expect(headers["x-api-key"]).toBeUndefined();
+        if (page.viewportSize()?.width === 390) return route.abort();
+        return route.fulfill({
+          contentType: "image/png",
+          body: Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+            "base64",
+          ),
+        });
+      }
       if (url.origin !== origin) return route.abort();
       const r = await current.dispatchFetch(url.href);
       let body = await r.text();
@@ -247,6 +280,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       ) {
         const schedule = JSON.parse(body);
         schedule.data[0].venue = " ";
+        schedule.data[0].away.logo = null;
         body = JSON.stringify(schedule);
       }
       expect(body).not.toContain(testKey);
@@ -295,6 +329,48 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(main).not.toContainText(/\d+試合|左がホーム|取得/);
       await expect(removed).toHaveCount(0);
       await fits();
+      const checkLogos = async () => {
+        const clubs = main.locator(".match .team");
+        await expect(clubs).toHaveText([
+          /トレイルブレイザーズ/,
+          /ティンバーウルブズ/,
+        ]);
+        const logos = clubs.locator("img");
+        if (width === 390) {
+          await expect(logos).toHaveCount(1);
+          await expect(logos).toHaveCSS("visibility", "hidden");
+        } else {
+          await expect(logos).toHaveCount(2);
+          await expect
+            .poll(() =>
+              logos.evaluateAll((imgs) =>
+                imgs.every(
+                  (img) =>
+                    img instanceof HTMLImageElement && img.naturalWidth > 0,
+                ),
+              ),
+            )
+            .toBe(true);
+          expect(
+            await logos.evaluateAll((imgs) =>
+              imgs.every((img, i) => {
+                const icon = img.getBoundingClientRect();
+                const label = img.nextElementSibling?.getBoundingClientRect();
+                return (
+                  label &&
+                  icon.width >= 18 &&
+                  icon.width === icon.height &&
+                  (i === 0
+                    ? icon.right <= label.left
+                    : icon.left >= label.right)
+                );
+              }),
+            ),
+          ).toBe(true);
+        }
+        await fits();
+      };
+      await checkLogos();
       if (width === 320) {
         // Eviction between the schedule and opening a game must not break the link.
         await mf.setOptions(options(true));
@@ -306,6 +382,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(page.getByText("Sample Player")).toBeVisible();
       await expect(main.getByText(/12:00/)).toHaveCount(1);
       await expect(main).toHaveAccessibleName("試合詳細");
+      await checkLogos();
       await expect(main).not.toContainText(/試合詳細|一覧へ|日本時間|選手成績/);
       await expect(main).toContainText("12:00 開始");
       const stats = main.getByRole("table", { name: "選手成績" });
@@ -316,12 +393,9 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "PTS",
         "AST",
         "REB",
-        "FG",
         "FG%",
-        "3P",
         "3P%",
         "A/T",
-        "比率",
         "OR",
         "DR",
         "BLK",
@@ -376,12 +450,9 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "0",
         "6",
         "5",
-        "0/12",
-        "0.0%",
-        "0/0",
-        "–",
-        "6/2",
-        "3.0",
+        "0/12 | 0.0%",
+        "0/0 | 0%",
+        "6/2 | 3.0",
         "2",
         "3",
         "1",
@@ -393,41 +464,35 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "–",
         "4",
         "–",
-        "12/22",
-        "54.5%",
-        "–/3",
-        "–",
-        "4/0",
-        "–",
+        "12/22 | 54.5%",
+        "–/3 | –",
+        "4/0 | –",
         "–",
         "–",
         "–",
         "–",
       ]);
       const ratios = (i: number) =>
-        rows.nth(i).locator("td:nth-child(n+7):nth-child(-n+12)");
+        rows.nth(i).locator("td:nth-child(n+7):nth-child(-n+9)");
       await expect(ratios(2)).toHaveText([
-        "1/1",
-        "100.0%",
-        "1/1",
-        "100.0%",
-        "1/3",
-        "0.3",
+        "12/12 | 100.0%",
+        "10/10 | 100.0%",
+        "1/3 | 0.3",
       ]);
       await expect(ratios(3)).toHaveText([
-        "5/16",
-        "31.3%",
-        "2/3",
-        "66.7%",
-        "0/2",
-        "0.0",
+        "5/16 | 31.3%",
+        "2/3 | 66.7%",
+        "0/2 | 0.0",
       ]);
-      await expect(ratios(4)).toHaveText(["–", "–", "–", "–", "0/0", "–"]);
-      await expect(ratios(5)).toHaveText(Array(6).fill("–"));
-      await expect(rows.last().locator("td").nth(5)).toHaveText("–");
-      await expect(
-        stats.getByRole("columnheader", { name: "FG 成功数／試投数" }),
-      ).toBeVisible();
+      await expect(ratios(4)).toHaveText(["0/0 | 0%", "–", "0/0 | –"]);
+      await expect(ratios(5)).toHaveText(["–", "–", "–"]);
+      for (const name of [
+        "FG% 成功数／試投数と成功率",
+        "3P% 成功数／試投数と成功率",
+        "A/T アシスト数／ターンオーバー数と比率",
+      ]) {
+        await expect(stats.getByRole("columnheader", { name })).toBeVisible();
+      }
       expect(
         await stats.locator("thead th, tbody td").evaluateAll((cells) =>
           cells.every((cell) => {
@@ -474,7 +539,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(
         stats.getByRole("rowheader", { name: "Bench Player（先発以外）" }),
       ).toHaveCSS("font-weight", "400");
-      await expect(rows.first().locator("td")).toHaveText(Array(15).fill("-"));
+      await expect(rows.first().locator("td")).toHaveText(Array(12).fill("-"));
       await expect(rows.first().locator("td").last()).toBeInViewport();
       await scrollToEdge(-1);
       await expect(rows.first().locator("td").first()).toBeInViewport();
@@ -491,6 +556,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(page.locator(".rank tbody tr")).toHaveCount(15);
       await page.reload();
       await expect(main).toHaveAccessibleName("順位表");
+      await expect(main.locator("img")).toHaveCount(0);
       await expect(removed).toHaveCount(0);
       await expect(main).not.toContainText(/順位表|差は首位|日本時間/);
       await expect(main.getByText("2026-27", { exact: true })).toBeVisible();

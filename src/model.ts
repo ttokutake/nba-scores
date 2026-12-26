@@ -35,6 +35,7 @@ export const codes = Object.keys(teams) as Code[];
 export const sides = ["home", "away"] as const;
 export type Side = (typeof sides)[number];
 export type Team = {
+  logo: string | null;
   code: Code;
   score: number | null;
   periods: (number | null)[];

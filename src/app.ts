@@ -54,8 +54,13 @@ function calendar() {
  <div class="week">${week}</div></section>`;
 }
 function card(g: Game, view: "list" | "detail") {
-  const club = (s: Side) =>
-    `<span class="team"><b>${g[s].code}</b>${g[s].code === "POR" ? "トレイル<wbr>ブレイザーズ" : teams[g[s].code]}</span>`;
+  const club = (s: Side) => {
+    const { code, logo } = g[s];
+    const image = logo
+      ? `<img src="${esc(logo)}" width="18" height="18" alt="" referrerpolicy="no-referrer" loading="lazy">`
+      : "";
+    return `<span class="team">${image}<span><b>${code}</b>${code === "POR" ? "トレイル<wbr>ブレイザーズ" : teams[code]}</span></span>`;
+  };
   const score =
     g.home.score !== null ||
     g.away.score !== null ||
@@ -74,13 +79,16 @@ function periodTable(g: Game) {
     periods.map((i) => `<td>${stat(g[s].periods[i])}</td>`).join("");
   return `<table class="period"><thead><tr><th></th>${periods.map((i) => `<th>${i < 4 ? `${i + 1}Q` : `延${i - 3}`}</th>`).join("")}</tr></thead><tbody>${sides.map((s) => `<tr><th>${g[s].code}</th>${cells(s)}</tr>`).join("")}</tbody></table>`;
 }
-function pair(a: number | null, b: number | null) {
-  return a == null && b == null ? "–" : `${stat(a)}/${stat(b)}`;
-}
-function ratio(a: number | null, b: number | null, percent = false) {
-  if (a == null || b == null || b <= 0) return "–";
-  const tenths = Math.round((a * (percent ? 1000 : 10)) / b);
-  return (tenths / 10).toFixed(1) + (percent ? "%" : "");
+function combinedStat(a: number | null, b: number | null, percent = false) {
+  if (a == null && b == null) return "–";
+  let result = "–";
+  if (a != null && b != null && b > 0) {
+    const tenths = Math.round((a * (percent ? 1000 : 10)) / b);
+    result = (tenths / 10).toFixed(1) + (percent ? "%" : "");
+  } else if (percent && a === 0 && b === 0) {
+    result = "0%";
+  }
+  return `${stat(a)}/${stat(b)} | ${result}`;
 }
 function playerTable(box: Players) {
   const rows = box[side]
@@ -99,12 +107,9 @@ function playerTable(box: Players) {
         p.pts,
         p.ast,
         p.reb,
-        pair(p.fgm, p.fga),
-        ratio(p.fgm, p.fga, true),
-        pair(p.tpm, p.tpa),
-        ratio(p.tpm, p.tpa, true),
-        pair(p.ast, p.tov),
-        ratio(p.ast, p.tov),
+        combinedStat(p.fgm, p.fga, true),
+        combinedStat(p.tpm, p.tpa, true),
+        combinedStat(p.ast, p.tov),
         p.oreb,
         p.dreb,
         p.blk,
@@ -119,8 +124,8 @@ function playerTable(box: Players) {
     .join("");
   return rows
     ? `<table class="players" aria-label="選手成績"><thead><tr><th>選手</th><th aria-label="ポジション">P</th><th>MIN</th><th>PTS</th><th>AST</th><th>REB</th>
-      <th aria-label="FG 成功数／試投数">FG</th><th>FG%</th><th aria-label="3P 成功数／試投数">3P</th><th>3P%</th>
-      <th aria-label="A/T アシスト数／ターンオーバー数">A/T</th><th aria-label="比率 アシスト数をターンオーバー数で割った値">比率</th><th aria-label="OR オフェンスリバウンド">OR</th><th aria-label="DR ディフェンスリバウンド">DR</th><th aria-label="BLK ブロック">BLK</th><th aria-label="STL スティール">STL</th></tr></thead><tbody>${rows}</tbody></table>`
+      <th aria-label="FG% 成功数／試投数と成功率">FG%</th><th aria-label="3P% 成功数／試投数と成功率">3P%</th>
+      <th aria-label="A/T アシスト数／ターンオーバー数と比率">A/T</th><th aria-label="OR オフェンスリバウンド">OR</th><th aria-label="DR ディフェンスリバウンド">DR</th><th aria-label="BLK ブロック">BLK</th><th aria-label="STL スティール">STL</th></tr></thead><tbody>${rows}</tbody></table>`
     : "<p>選手成績は未配信です。</p>";
 }
 function standings(t: Table) {
@@ -284,6 +289,15 @@ function choose(day: string) {
   history.replaceState(null, "", "#games");
   render();
 }
+
+app.addEventListener(
+  "error",
+  (event) => {
+    if (event.target instanceof HTMLImageElement)
+      event.target.classList.add("unavailable");
+  },
+  true,
+);
 
 app.addEventListener("click", (event) => {
   const button = (event.target as HTMLElement).closest("button");
