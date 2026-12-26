@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { expect, test } from "@playwright/test";
-import { codes } from "../src/model.ts";
+import { codes, japan, shift } from "../src/model.ts";
 
 const require = createRequire(import.meta.url);
 const {
@@ -10,10 +10,11 @@ const {
   convertV4MiniflareOptions,
   Response: Reply,
 } = createRequire(require.resolve("wrangler/package.json"))("miniflare");
-const origin = "https://scores.invalid";
-const empty = "https://empty.invalid";
-const anon = "https://anonymous.invalid";
-const date = "2026-12-26";
+const origin = "https://nba-scores.tadatoshi-tokutake.workers.dev";
+const date = japan().slice(0, 10);
+const yesterday = shift(date, -1);
+const datePath = (n: number) =>
+  `games/date/${shift(date, n)}?tz=Asia/Tokyo&league=nba`;
 const games = `/api/games/${date}`;
 const testKey = "synthetic-key";
 const upstream = "https://sportapi.ai/api/basketball/";
@@ -51,7 +52,7 @@ function fixture(path: string) {
       },
     };
   }
-  if (path === `games/date/${date}?tz=Asia/Tokyo&league=nba`) {
+  if (path === datePath(0)) {
     return {
       success: true,
       date,
@@ -60,7 +61,7 @@ function fixture(path: string) {
         {
           id: 2,
           league: { slug: "nba" },
-          start: "2026-12-26T03:00:00Z",
+          start: `${date}T03:00:00Z`,
           status: "FT",
           has_boxscore: true,
           venue: "Arena",
@@ -73,7 +74,7 @@ function fixture(path: string) {
   return null;
 }
 
-test("実 Worker で認証、配信物、試合、順位、エラーを検証する", async ({
+test("実 Worker で公開ホスト、配信物、試合、順位、エラーを検証する", async ({
   page,
 }) => {
   test.setTimeout(90000);
@@ -94,9 +95,8 @@ test("実 Worker で認証、配信物、試合、順位、エラーを検証す
     )
       return new Reply(null, { status: 403 });
     const path = req.url.slice(upstream.length);
-    if (path === "games/3/players")
-      return new Reply("sensitive", { status: 401 });
-    if (path === "games/4/players")
+    if (path === datePath(3)) return new Reply("sensitive", { status: 401 });
+    if (path === datePath(4))
       return new Reply("sensitive", {
         status: 429,
         headers: { "Retry-After": "3600" },
@@ -106,46 +106,37 @@ test("実 Worker で認証、配信物、試合、順位、エラーを検証す
       ? Reply.json({ ...data, internal: "sensitive" })
       : new Reply("sensitive", { status: 500 });
   };
-  // Simulate only the Access context. Anonymous requests run the untouched entry.
-  const viewer = {
-    type: "ESModule",
-    path: "viewer.js",
-    contents: `
- import worker from "./index.js";
- export {Scores} from "./index.js";
- export default {fetch(req,env){return worker.fetch(req,env,{access:{}})}};`,
-  };
-  const common = {
-    compatibilityDate: config.compatibility_date,
-    outboundService,
-    durableObjects: { SCORES: { className: "Scores", useSQLite: true } },
-  };
-  const mf = new Miniflare(
+  expect(config).toMatchObject({
+    name: "nba-scores",
+    main: "index.js",
+    workers_dev: true,
+    preview_urls: false,
+    secrets: { required: ["SPORTAPI_KEY"] },
+    routes: [],
+    observability: { enabled: false },
+    durable_objects: { bindings: [{ name: "SCORES", class_name: "Scores" }] },
+    migrations: [{ tag: "v1", new_sqlite_classes: ["Scores"] }],
+  });
+  expect(config).not.toHaveProperty("route");
+  expect(config).not.toHaveProperty("assets");
+  const options = (configured: boolean) =>
     convertV4MiniflareOptions({
       host: "127.0.0.1",
       cf: false,
       workers: [
         {
-          ...common,
-          name: "viewer",
-          modules: [viewer, bundle],
-          bindings: { SPORTAPI_KEY: testKey },
-        },
-        {
-          ...common,
-          name: "anonymous",
-          routes: ["anonymous.invalid/*"],
+          name: config.name,
           modules: [bundle],
-        },
-        {
-          ...common,
-          name: "empty",
-          routes: ["empty.invalid/*"],
-          modules: [viewer, bundle],
+          bindings: configured ? { SPORTAPI_KEY: testKey } : {},
+          compatibilityDate: config.compatibility_date,
+          outboundService,
+          durableObjects: { SCORES: { className: "Scores", useSQLite: true } },
         },
       ],
-    }),
-  );
+    });
+  const mf = new Miniflare(options(true));
+  const empty = new Miniflare(options(false));
+  let current = empty;
   try {
     const assets = [
       "/index.html",
@@ -158,12 +149,10 @@ test("実 Worker で認証、配信物、試合、順位、エラーを検証す
       "/api/standings",
       "/api/games/2/players",
     ]) {
-      const denied = await mf.dispatchFetch(anon + path, {
-        headers: { "Cf-Access-Jwt-Assertion": "forged" },
-      });
+      const denied = await mf.dispatchFetch(`https://preview.invalid${path}`);
       expect(denied.status).toBe(403);
       expect(await denied.text()).toBe("");
-      const response = await mf.dispatchFetch(empty + path);
+      const response = await empty.dispatchFetch(origin + path);
       expect(response.headers.get("cache-control")).toBe("private, no-store");
       if (path.startsWith("/api/")) {
         expect(response.status).toBe(503);
@@ -183,12 +172,31 @@ test("実 Worker で認証、配信物、試合、順位、エラーを検証す
       (await mf.dispatchFetch(origin + games, { method: "POST" })).status,
     ).toBe(405);
     expect(calls).toHaveLength(0);
+    expect(
+      (await mf.dispatchFetch(`${origin.replace("https:", "http:")}/`)).status,
+    ).toBe(403);
+    expect(
+      (
+        await mf.dispatchFetch(origin + games, {
+          headers: { "Sec-Fetch-Site": "cross-site" },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await mf.dispatchFetch(`${origin}/api/games/2/players`)).status,
+    ).toBe(404);
+    expect(
+      (await mf.dispatchFetch(`${origin}/api/games/${shift(date, 181)}`))
+        .status,
+    ).toBe(404);
+    expect((await mf.dispatchFetch(`${origin}/about`)).status).toBe(404);
+    expect(calls).toHaveLength(0);
     page.on("pageerror", (e) => errors.push(e.message));
-    await page.clock.setFixedTime(new Date("2026-12-25T03:00:00Z"));
+    await page.clock.setFixedTime(new Date(`${yesterday}T03:00:00Z`));
     await page.route("**/*", async (route) => {
       const url = new URL(route.request().url());
-      if (![empty, origin].includes(url.origin)) return route.abort();
-      const r = await mf.dispatchFetch(url.href);
+      if (url.origin !== origin) return route.abort();
+      const r = await current.dispatchFetch(url.href);
       const body = await r.text();
       expect(body).not.toContain(testKey);
       expect(body).not.toContain("sensitive");
@@ -206,7 +214,8 @@ test("実 Worker で認証、配信物、試合、順位、エラーを検証す
       ).toBe(true);
     for (const width of [320, 390, 768]) {
       await page.setViewportSize({ width, height: 844 });
-      await page.goto(empty);
+      current = empty;
+      await page.goto(origin);
       await expect(page.getByText("データ接続の準備中です")).toBeVisible();
       await fits();
       await page.getByRole("link", { name: "順位表" }).tap();
@@ -216,13 +225,21 @@ test("実 Worker で認証、配信物、試合、順位、エラーを検証す
       await fits();
       await page.getByRole("link", { name: "日程・結果" }).tap();
       await page.getByLabel("前日").tap();
-      await expect(page.getByLabel("日付を選択")).toHaveValue("2026-12-24");
+      await expect(page.getByLabel("日付を選択")).toHaveValue(shift(date, -2));
       await page.getByText("今日", { exact: true }).tap();
-      await expect(page.getByLabel("日付を選択")).toHaveValue("2026-12-25");
+      await expect(page.getByLabel("日付を選択")).toHaveValue(yesterday);
+      current = mf;
       await page.goto(origin);
       await page.getByLabel("翌日").tap();
       await expect(page.locator(".game")).toContainText("12:00");
       await fits();
+      if (width === 320) {
+        // Eviction between the schedule and opening a game must not break the link.
+        await mf.setOptions(options(true));
+        expect(
+          (await mf.dispatchFetch(`${origin}/api/games/2/players`)).status,
+        ).toBe(404);
+      }
       await page.locator(".game").tap();
       await expect(page.getByText("Sample Player")).toBeVisible();
       await page.reload();
@@ -241,27 +258,27 @@ test("実 Worker で認証、配信物、試合、順位、エラーを検証す
       );
       await fits();
     }
-    for (const [id, status, code] of [
+    for (const [offset, status, code] of [
       [3, 502, "auth"],
       [5, 502, "upstream"],
       [4, 429, "limit"],
       [6, 429, "limit"],
     ] as const) {
       const response = await mf.dispatchFetch(
-        `${origin}/api/games/${id}/players`,
+        `${origin}/api/games/${shift(date, offset)}`,
       );
       expect(response.status).toBe(status);
       expect(await response.json()).toEqual({ error: code });
     }
     expect(calls.filter((url) => url.endsWith("/2/players"))).toHaveLength(1);
-    expect(calls.some((url) => url.endsWith("/6/players"))).toBe(false);
+    expect(calls.some((url) => url.endsWith(datePath(6)))).toBe(false);
     await page.getByRole("link", { name: "日程・結果" }).tap();
-    await page.getByLabel("日付を選択").fill("2026-12-27");
+    await page.getByLabel("日付を選択").fill(shift(date, 1));
     await expect(page.getByRole("alert")).toContainText("利用上限");
     expect(errors).toEqual([]);
     writeFileSync("bundle/tested.sha256", `${digest}\n`);
     console.log("workerd SHA-256", digest);
   } finally {
-    await mf.dispose();
+    await Promise.all([mf.dispose(), empty.dispose()]);
   }
 });

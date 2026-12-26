@@ -1,5 +1,6 @@
 import {
   codes,
+  dateRange,
   type Game,
   japan,
   type Players,
@@ -9,6 +10,7 @@ import {
   sides,
   type Table,
   teams,
+  validDay,
 } from "./model.ts";
 
 function element(selector: string) {
@@ -37,16 +39,19 @@ let table: Table | undefined;
 let request: AbortController;
 
 function calendar() {
+  const { min, max } = dateRange();
+  const dayButton = (day: string) =>
+    `data-day="${day}" ${day < min || day > max ? "disabled" : ""}`;
   const week = Array.from({ length: 7 }, (_, i) => shift(date, i - 3))
     .map(
       (d) =>
-        `<button data-day="${d}" aria-label="${label(d)}" aria-pressed="${d === date}" class="${d === today() ? "today" : ""}"><small>${dayName(d)}</small>${+d.slice(8)}</button>`,
+        `<button ${dayButton(d)} aria-label="${label(d)}" aria-pressed="${d === date}" class="${d === today() ? "today" : ""}"><small>${dayName(d)}</small>${+d.slice(8)}</button>`,
     )
     .join("");
   return `<section class="calendar"><div class="dates">
- <button data-day="${shift(date, -1)}" aria-label="前日">‹</button>
- <label>${label(date)} <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="4" width="16" height="14" rx="2"/><path d="M2 9H18M6 1V7M14 1V7"/></svg><input type="date" aria-label="日付を選択" min="2000-01-04" max="2099-12-28" value="${date}"></label>
- <button data-day="${shift(date, 1)}" aria-label="翌日">›</button></div>
+ <button ${dayButton(shift(date, -1))} aria-label="前日">‹</button>
+ <label>${label(date)} <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="4" width="16" height="14" rx="2"/><path d="M2 9H18M6 1V7M14 1V7"/></svg><input type="date" aria-label="日付を選択" min="${min}" max="${max}" value="${date}"></label>
+ <button ${dayButton(shift(date, 1))} aria-label="翌日">›</button></div>
  <div class="week">${week}</div></section>
  <div class="title"><h2>日程・結果</h2><button data-day="${today()}">今日</button><button data-reload>更新</button></div>`;
 }
@@ -106,11 +111,11 @@ function notice(code: string, rank: boolean) {
  <path stroke="#ee622c" stroke-width="4" d="M87 39H125"/>
  <circle cx="48" cy="56" r="19" fill="#ff884d"/><path d="M30 51L66 61M43 74L53 38M32 65Q52 58 39 40M56 73Q43 55 64 47M24 27L31 33M43 19L44 26M20 43L14 41"/>
  </svg>
- <h3>データ接続の準備中です</h3><p>SportAPI のキーを設定すると、<br>${rank ? "勝敗やゲーム差" : "試合予定やスコア"}を確認できます。</p>
+ <h3>データ接続の準備中です</h3><p>時間をおいてお試しください。</p>
  ${rank ? "" : '<a href="#standings">東西のチームを見る →</a>'}</section>${rank ? directory() : ""}`;
   const message: Record<string, string> = {
     limit: "利用上限に達しました。時間をおいてお試しください。",
-    auth: "SportAPI のキーを確認してください。",
+    auth: "データ接続に失敗しました。時間をおいてお試しください。",
   };
   return `<p role="alert">${message[code] ?? "データを取得できませんでした。"} <button data-reload>再試行</button></p>`;
 }
@@ -119,6 +124,7 @@ async function load<T>(
   element: HTMLElement,
   show: (value: T, time: string) => void,
   rank = false,
+  recoverGame = false,
 ) {
   const { signal } = request;
   element.innerHTML = '<p role="status">読み込み中…</p>';
@@ -127,13 +133,15 @@ async function load<T>(
     const body = await response.json();
     if (signal.aborted) return;
     if (response.ok) show(body.data, body.fetchedAt);
+    // A sleeping Durable Object may have lost its in-memory game list.
+    else if (recoverGame && body.error === "game") render(true);
     else element.innerHTML = notice(body.error, rank);
   } catch {
     if (!signal.aborted) element.innerHTML = notice("network", rank);
   }
 }
 
-function detail(g: Game) {
+function detail(g: Game, recoverGame: boolean) {
   const toggles = sides
     .map(
       (s) =>
@@ -157,20 +165,26 @@ function detail(g: Game) {
     box.innerHTML = "<p>選手成績は未配信です。</p>";
     return;
   }
-  load<Players>(`games/${g.id}/players`, box, (data) => {
-    box.innerHTML = `<div class="switch">${toggles}</div><div id="stats"></div>`;
-    const stats = element("#stats");
-    stats.innerHTML = playerTable(data);
-    const buttons = box.querySelectorAll<HTMLButtonElement>("[data-side]");
-    for (const button of buttons) {
-      button.onclick = () => {
-        side = button.dataset.side as Side;
-        for (const item of buttons)
-          item.setAttribute("aria-pressed", String(item === button));
-        stats.innerHTML = playerTable(data);
-      };
-    }
-  });
+  load<Players>(
+    `games/${g.id}/players`,
+    box,
+    (data) => {
+      box.innerHTML = `<div class="switch">${toggles}</div><div id="stats"></div>`;
+      const stats = element("#stats");
+      stats.innerHTML = playerTable(data);
+      const buttons = box.querySelectorAll<HTMLButtonElement>("[data-side]");
+      for (const button of buttons) {
+        button.onclick = () => {
+          side = button.dataset.side as Side;
+          for (const item of buttons)
+            item.setAttribute("aria-pressed", String(item === button));
+          stats.innerHTML = playerTable(data);
+        };
+      }
+    },
+    false,
+    recoverGame,
+  );
 }
 
 function render(refresh = false) {
@@ -216,7 +230,7 @@ function render(refresh = false) {
     games = data;
     fetched = time;
     const match = data.find((g) => g.id === selected);
-    if (match) return detail(match);
+    if (match) return detail(match, !refresh);
     const links = data
       .map(
         (g) => `
@@ -230,15 +244,6 @@ function render(refresh = false) {
   };
   if (games && !refresh) show(games, fetched);
   else load<Game[]>(`games/${date}`, content, show);
-}
-
-function validDay(day: string) {
-  return (
-    day >= "2000-01-04" &&
-    day <= "2099-12-28" &&
-    Number.isFinite(Date.parse(day)) &&
-    shift(day, 0) === day
-  );
 }
 
 function choose(day: string) {

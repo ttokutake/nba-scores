@@ -108,7 +108,7 @@ jobs:
 
   publish:
     needs: [verify, e2e]
-    # Disabled pending a production hostname and independent Access audit.
+    # Keep disabled until main protection, direct deployment and production approval.
     if: >-
       false &&
       vars.NBA_DEPLOY_ENABLED == 'true' &&
@@ -126,23 +126,22 @@ jobs:
       checks: read
       contents: read
     steps:
-      - name: Require successful CodeQL and Access runs for this commit
+      - name: Require successful CodeQL for this commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for workflow in codeql access-audit; do
-            runs="repos/$GITHUB_REPOSITORY/actions/workflows/$workflow.yml/runs"
-            for attempt in {1..60}; do
-              result=$(gh api "$runs?branch=main&event=push&head_sha=$GITHUB_SHA" \
-                --jq 'if .total_count == 1 then .workflow_runs[0].conclusion // "waiting" elif .total_count == 0 then "waiting" else "ambiguous" end')
-              case "$result" in
-                success) break ;;
-                waiting) sleep 10 ;;
-                *) echo "$workflow: $result"; exit 1 ;;
-              esac
-            done
-            test "$result" = success || { echo "Timed out waiting for $workflow"; exit 1; }
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/codeql.yml/runs"
+          for attempt in {1..60}; do
+            result=$(gh api "$runs?branch=main&event=push&head_sha=$GITHUB_SHA" \
+              --jq 'if .total_count == 1 then .workflow_runs[0].conclusion // "waiting" elif .total_count == 0 then "waiting" else "ambiguous" end')
+            case "$result" in
+              success) exit 0 ;;
+              waiting) sleep 10 ;;
+              *) echo "CodeQL: $result"; exit 1 ;;
+            esac
           done
+          echo 'Timed out waiting for CodeQL'
+          exit 1
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "26"
@@ -153,7 +152,7 @@ jobs:
         with:
           name: worker-${{ github.sha }}
           path: ${{ runner.temp }}/release
-      - name: Match the verified files and the existing private Worker
+      - name: Match the verified files and public Worker configuration
         working-directory: ${{ runner.temp }}/release
         env:
           EXPECTED: ${{ needs.e2e.outputs.manifest }}
@@ -161,7 +160,7 @@ jobs:
           test "$(find . -mindepth 1 -printf '%P\n' | sort)" = $'index.js\nwrangler.jsonc'
           test "$(sha256sum index.js wrangler.jsonc | sha256sum | cut -d' ' -f1)" = "$EXPECTED"
           sha256sum index.js wrangler.jsonc
-          jq -e '.name == "nba-scores" and .workers_dev == false and .preview_urls == false and .routes == [] and .observability.enabled == false and (has("assets") | not)' wrangler.jsonc >/dev/null
+          jq -e '.name == "nba-scores" and .workers_dev == true and .preview_urls == false and .routes == [] and (has("route") | not) and .secrets.required == ["SPORTAPI_KEY"] and .observability.enabled == false and (has("assets") | not)' wrangler.jsonc >/dev/null
       - name: Reject reruns, overlapping Workers Builds and superseded commits
         env:
           GH_TOKEN: ${{ github.token }}

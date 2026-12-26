@@ -80,3 +80,17 @@ export function shift(day: string, n: number) {
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 }
+
+export function dateRange(today = japan().slice(0, 10)) {
+  return { min: shift(today, -365), max: shift(today, 180) };
+}
+
+export function validDay(day: string) {
+  const { min, max } = dateRange();
+  return (
+    day >= min &&
+    day <= max &&
+    Number.isFinite(Date.parse(day)) &&
+    shift(day, 0) === day
+  );
+}

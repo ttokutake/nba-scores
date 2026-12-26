@@ -1,16 +1,18 @@
-import { japan, shift } from "../src/model.ts";
+import { dateRange, japan, validDay } from "../src/model.ts";
 import { games, players, standings } from "./adapter.ts";
 
 function route(path: string) {
   if (path === "/api/standings")
-    return { path: "standings/nba", parse: standings, ttl: 1800 };
+    return { path: "standings/nba", parse: standings, ttl: 3600, extra: false };
   const date = path.match(/^\/api\/games\/(20\d\d-\d\d-\d\d)$/)?.[1];
-  if (date && Number.isFinite(Date.parse(date)) && shift(date, 0) === date) {
+  if (date && validDay(date)) {
     const today = japan().slice(0, 10);
     return {
       path: `games/date/${date}?tz=Asia/Tokyo&league=nba`,
       parse: (data: unknown) => games(data, date),
-      ttl: date === today ? 60 : date === shift(today, -1) ? 300 : 900,
+      ttl: date === today ? 900 : 1800,
+      date,
+      extra: date !== today,
     };
   }
   const game = path.match(/^\/api\/games\/([1-9]\d{0,9})\/players$/)?.[1];
@@ -18,10 +20,21 @@ function route(path: string) {
     return {
       path: `games/${game}/players`,
       parse: (data: unknown) => players(data, Number(game)),
-      ttl: 120,
+      ttl: 900,
+      game: Number(game),
+      extra: true,
     };
 }
-type Budget = { date: string; day: number; month: number; until: number };
+export type Budget = {
+  date: string;
+  day: number;
+  month: number;
+  until: number;
+  extra?: number;
+};
+const dailyLimit = 950,
+  monthlyLimit = 6800,
+  extraLimit = 80;
 type Storage = {
   get: (key: string) => Promise<Budget | undefined>;
   put: (key: string, b: Budget) => Promise<void>;
@@ -41,38 +54,56 @@ export function reply(result: Result) {
   return Response.json(result.body, { status: result.status, headers });
 }
 
-// One Durable Object per account. Store only quota metadata across restarts.
+// One Durable Object for all visitors to this Worker. Store only quota metadata across restarts.
 export class Gateway {
   private storage: Storage;
   private upstream: typeof fetch;
   private pending = new Map<string, Promise<Result>>();
   private cache = new Map<string, { expires: number; result: Result }>();
+  // Only validated NBA fixtures can authorize a player lookup. Never store the feed on disk.
+  private eligible = new Map<number, string>();
   private lock = Promise.resolve();
   constructor(storage: Storage, upstream: typeof fetch = fetch) {
     this.storage = storage;
     this.upstream = upstream.bind(globalThis);
   }
-  private update(pause = 0) {
+  private update(extra: boolean, pause = 0) {
     const task = this.lock.then(async () => {
-      const now = Date.now(),
-        date = new Date(now).toISOString().slice(0, 10);
+      const clock = new Date();
+      const now = clock.getTime();
+      const date = clock.toISOString().slice(0, 10);
       const old = await this.storage.get("quota");
       const budget = {
         date,
         day: old?.date === date ? old.day : 0,
+        extra: old?.date === date ? (old.extra ?? 0) : 0,
         month: old?.date.slice(0, 7) === date.slice(0, 7) ? old.month : 0,
         until: old?.until ?? 0,
       };
       if (pause) budget.until = Math.max(budget.until, now + pause * 1000);
       else {
         if (budget.until > now) return Math.ceil((budget.until - now) / 1000);
-        if (budget.month >= 6800 || budget.day >= 950) {
-          const reset = new Date(date);
-          if (budget.month >= 6800)
-            reset.setUTCMonth(reset.getUTCMonth() + 1, 1);
-          else reset.setUTCDate(reset.getUTCDate() + 1);
-          return Math.ceil((reset.getTime() - now) / 1000);
+        // Divide the balance at UTC midnight over the remaining calendar days.
+        const start = Date.parse(date);
+        const nextMonth = Date.UTC(
+          clock.getUTCFullYear(),
+          clock.getUTCMonth() + 1,
+          1,
+        );
+        const days = (nextMonth - start) / 86400000;
+        const allowance = Math.floor(
+          (monthlyLimit - budget.month + budget.day) / days,
+        );
+        if (
+          budget.month >= monthlyLimit ||
+          budget.day >= Math.min(dailyLimit, allowance) ||
+          (extra && budget.extra >= extraLimit)
+        ) {
+          const reset =
+            budget.month >= monthlyLimit ? nextMonth : start + 86400000;
+          return Math.ceil((reset - now) / 1000);
         }
+        if (extra) budget.extra++;
         budget.day++;
         budget.month++;
       }
@@ -89,7 +120,7 @@ export class Gateway {
     target: NonNullable<ReturnType<typeof route>>,
     key: string,
   ): Promise<Result> {
-    const retry = await this.update();
+    const retry = await this.update(target.extra);
     if (retry) return error(429, "limit", retry);
     const response = await this.upstream(
       `https://sportapi.ai/api/basketball/${target.path}`,
@@ -104,22 +135,40 @@ export class Gateway {
         1,
         Math.ceil(Number(response.headers.get("Retry-After")) || 60),
       );
-      await this.update(seconds);
+      await this.update(target.extra, seconds);
       return error(429, "limit", seconds);
     }
     if (!response.ok)
       return error(502, response.status === 401 ? "auth" : "upstream");
     const body = target.parse(await response.json());
+    if (target.date && Array.isArray(body)) {
+      const { min, max } = dateRange();
+      for (const [id, day] of this.eligible) {
+        if (day === target.date || day < min || day > max)
+          this.eligible.delete(id);
+      }
+      for (const g of body) if (g.box) this.eligible.set(g.id, target.date);
+    }
     const result = { status: 200, body: { data: body, fetchedAt: japan() } };
     const policy = response.headers.get("Cache-Control") ?? "";
-    const max = policy.match(/max-age=(\d+)/i)?.[1];
-    const ttl = Math.min(target.ttl, Number(max ?? target.ttl));
-    if (ttl > 0 && !/no-store|no-cache|private/i.test(policy)) {
-      if (this.cache.size >= 64)
-        this.cache.delete(this.cache.keys().next().value ?? "");
-      this.cache.set(target.path, { expires: Date.now() + ttl * 1000, result });
-    }
+    const max = policy.match(/\bmax-age\s*=\s*"?(\d+)/i)?.[1];
+    const shared = policy.match(/\bs-maxage\s*=\s*"?(\d+)/i)?.[1];
+    const age = Number(response.headers.get("Age"));
+    const expires = response.headers.get("Expires");
+    const ttl = Math.min(
+      target.ttl,
+      Number(max ?? target.ttl) - age,
+      Number(shared ?? target.ttl) - age,
+      expires ? (Date.parse(expires) - Date.now()) / 1000 : target.ttl,
+    );
+    if (ttl > 0 && !/no-store|no-cache|private/i.test(policy))
+      this.remember(target.path, result, ttl);
     return result;
+  }
+  private remember(path: string, result: Result, ttl: number) {
+    if (this.cache.size >= 64)
+      this.cache.delete(this.cache.keys().next().value ?? "");
+    this.cache.set(path, { expires: Date.now() + ttl * 1000, result });
   }
   async handle(req: Request, key?: string) {
     const url = new URL(req.url);
@@ -127,12 +176,19 @@ export class Gateway {
     const target = !url.search && route(url.pathname);
     if (!target) return reply(error(404, "route"));
     if (!key) return reply(error(503, "unconfigured"));
+    const id = target.game;
+    if (id && !validDay(this.eligible.get(id) ?? ""))
+      return reply(error(404, "game"));
     const hit = this.cache.get(target.path);
     if (hit && hit.expires > Date.now()) return reply(hit.result);
     let work = this.pending.get(target.path);
     if (!work) {
       work = this.load(target, key)
         .catch(() => error(502, "upstream"))
+        .then((result) => {
+          if (result.status === 502) this.remember(target.path, result, 30);
+          return result;
+        })
         .finally(() => this.pending.delete(target.path));
       this.pending.set(target.path, work);
     }
