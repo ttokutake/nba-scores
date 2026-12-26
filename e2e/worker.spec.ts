@@ -220,8 +220,9 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await fits();
       await page.getByRole("link", { name: "順位表" }).tap();
       await expect(page.locator("li")).toHaveCount(15);
-      await page.getByText("ウェスタン").tap();
       await expect(page.getByText("GSW")).toBeVisible();
+      await page.getByText("イースタン").tap();
+      await expect(page.getByText("BOS")).toBeVisible();
       await fits();
       await page.getByRole("link", { name: "日程・結果" }).tap();
       await page.getByLabel("前日").tap();
@@ -251,12 +252,20 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await page.goBack();
       await expect(page.getByLabel("日付を選択")).toHaveValue(date);
       await page.getByRole("link", { name: "順位表" }).tap();
+      const tabs = page.locator("[data-conf]");
+      await expect(tabs).toHaveText(["ウェスタン", "イースタン"]);
+      await expect(tabs.first()).toHaveAttribute("aria-pressed", "true");
       await expect(page.locator(".rank tbody tr")).toHaveCount(15);
-      await page.getByText("ウェスタン").tap();
       await expect(page.locator(".rank tbody")).toContainText(
         "ティンバーウルブズ",
       );
       await fits();
+      await tabs.last().tap();
+      await expect(tabs.last()).toHaveAttribute("aria-pressed", "true");
+      await expect(page.locator(".rank tbody")).toContainText("セルティックス");
+      await fits();
+      await tabs.first().tap();
+      await expect(page.locator(".rank tbody")).toContainText("ウォリアーズ");
     }
     for (const [offset, status, code] of [
       [3, 502, "auth"],
