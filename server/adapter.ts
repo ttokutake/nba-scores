@@ -152,6 +152,8 @@ export function players(raw: unknown, game: number): Players {
       .map(obj)
       .map((p) => ({
         name: str(obj(p.player).name),
+        position: str(obj(p.player).position).trim() || null,
+        starter: typeof p.starter === "boolean" ? p.starter : null,
         dnp: !!p.dnp,
         min: num(p.minutes),
         pts: num(p.pts),

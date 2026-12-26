@@ -291,8 +291,11 @@ tbody :is(td, th) {
 .rank th:last-child {
   width: 18%;
 }
+.players th:nth-child(3) {
+  width: 7%;
+}
 .players th:first-child {
-  width: 44%;
+  width: 38%;
   text-align: left;
   padding-left: 10px;
 }

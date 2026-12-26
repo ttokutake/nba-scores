@@ -47,9 +47,22 @@ function fixture(path: string) {
       game: { id: 2 },
       data: {
         home: [
-          { player: { name: "Sample Player" }, pts: 0, minutes: 5, reb: 0 },
+          {
+            player: { name: "Sample Player", position: "F" },
+            starter: true,
+            pts: 0,
+            minutes: 5,
+            reb: 0,
+          },
+          { player: { name: "Alexandros Antetokounmpo" }, minutes: 40 },
         ],
-        away: [{ player: { name: "Sample B" }, dnp: "Out" }],
+        away: [
+          {
+            player: { name: "Sample B", position: "G" },
+            starter: false,
+            dnp: "Out",
+          },
+        ],
       },
     };
   }
@@ -261,6 +274,8 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       const stats = main.getByRole("table", { name: "選手成績" });
       await expect(stats.locator("thead th")).toHaveText([
         "選手",
+        "P",
+        "S",
         "MIN",
         "PTS",
         "REB",
@@ -270,11 +285,47 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(main).not.toContainText("REB はリバウンド");
       await expect(removed).toHaveCount(0);
       await page.reload();
-      await expect(page.locator(".players tbody td").nth(1)).toHaveText("0");
-      await expect(page.locator(".players tbody td").last()).toHaveText("–");
+      for (const name of ["ポジション", "スタメン"]) {
+        await expect(stats.getByRole("columnheader", { name })).toBeVisible();
+      }
+      await expect(stats.locator("tbody td")).toHaveText([
+        "F",
+        "◯",
+        "5",
+        "0",
+        "0",
+        "–",
+        "—",
+        "—",
+        "40",
+        "–",
+        "–",
+        "–",
+      ]);
+      await expect(
+        stats.getByRole("cell", { name: "先発", exact: true }),
+      ).toHaveText("◯");
+      await expect(stats.getByRole("cell", { name: "先発不明" })).toHaveText(
+        "—",
+      );
+      expect(
+        await stats.locator("thead th, tbody td").evaluateAll((cells) =>
+          cells.every((cell) => {
+            const range = document.createRange();
+            range.selectNodeContents(cell);
+            return (
+              range.getClientRects().length <= 1 &&
+              cell.scrollWidth <= cell.clientWidth
+            );
+          }),
+        ),
+      ).toBe(true);
       await fits();
       await page.locator('[data-side="away"]').tap();
       await expect(page.getByText("欠場")).toBeVisible();
+      await expect(stats.locator("tbody td")).toHaveText(["G", "", "欠場"]);
+      await expect(stats.getByRole("cell", { name: "先発以外" })).toBeEmpty();
+      await fits();
       await page.goBack();
       await expect(main).toHaveAccessibleName("日程・結果");
       await expect(page.locator(".game")).toContainText("12:00 開始");

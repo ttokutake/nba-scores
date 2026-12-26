@@ -78,11 +78,14 @@ function playerTable(box: Players) {
   const rows = box[side]
     .map(
       (p) =>
-        `<tr><th>${esc(p.name)}</th>${p.dnp ? '<td colspan="4">欠場</td>' : [p.min, p.pts, p.reb, p.ast].map((v) => `<td>${stat(v)}</td>`).join("")}</tr>`,
+        `<tr><th scope="row">${esc(p.name)}</th>
+        <td>${esc(p.position ?? "—")}</td>
+        <td aria-label="${p.starter == null ? "先発不明" : p.starter ? "先発" : "先発以外"}">${p.starter == null ? "—" : p.starter ? "◯" : ""}</td>
+        ${p.dnp ? '<td colspan="4">欠場</td>' : [p.min, p.pts, p.reb, p.ast].map((v) => `<td>${stat(v)}</td>`).join("")}</tr>`,
     )
     .join("");
   return rows
-    ? `<table class="players" aria-label="選手成績"><thead><tr><th>選手</th><th>MIN</th><th>PTS</th><th>REB</th><th>AST</th></tr></thead><tbody>${rows}</tbody></table>`
+    ? `<table class="players" aria-label="選手成績"><thead><tr><th>選手</th><th aria-label="ポジション">P</th><th aria-label="スタメン">S</th><th>MIN</th><th>PTS</th><th>REB</th><th>AST</th></tr></thead><tbody>${rows}</tbody></table>`
     : "<p>選手成績は未配信です。</p>";
 }
 function standings(t: Table) {

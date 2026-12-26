@@ -91,15 +91,29 @@ test("player data only includes visible fields", () => {
       game: { id: 1 },
       data: {
         home: [
-          { player: { name: "A", private: "hidden" }, pts: 0, minutes: 6 },
+          {
+            player: { name: "A", position: "G", private: "hidden" },
+            starter: true,
+            pts: 0,
+            minutes: 6,
+          },
         ],
-        away: [{ player: { name: "B" }, dnp: "Not playing", pts: 0 }],
+        away: [
+          {
+            player: { name: "B", position: " " },
+            starter: "false",
+            dnp: "Not playing",
+            pts: 0,
+          },
+        ],
       },
     },
     1,
   );
   assert.deepEqual(box.home[0], {
     name: "A",
+    position: "G",
+    starter: true,
     pts: 0,
     dnp: false,
     min: 6,
@@ -107,6 +121,8 @@ test("player data only includes visible fields", () => {
     ast: null,
   });
   assert.equal(box.away[0].dnp, true);
+  assert.equal(box.away[0].position, null);
+  assert.equal(box.away[0].starter, null);
 });
 
 test("all 30 teams, split by conference and ordered", () => {
