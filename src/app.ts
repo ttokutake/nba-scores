@@ -90,8 +90,7 @@ function standings(t: Table) {
   if (!rows.length) return "<p>順位は未配信です。</p>";
   const row = (r: Row) =>
     `<tr><td>${r.rank}</td><th>${teams[r.code]}<small>${r.last ? `直近 ${esc(r.last)}` : ""} ${esc(r.streak)}</small></th><td>${stat(r.w)}</td><td>${stat(r.l)}</td><td>${r.pct?.toFixed(3).replace(/^0/, "") ?? "–"}</td><td>${stat(r.gb)}</td></tr>`;
-  return `<p>${esc(t.season)}　${t.updated ? `${t.updated.replace("T", " ")} 更新（日本時間）` : ""}</p>
- ${rows.length !== 15 ? "<p>一部のチームが未配信です。</p>" : ""}
+  return `${rows.length !== 15 ? "<p>一部のチームが未配信です。</p>" : ""}
  <table class="rank"><thead><tr><th>順位</th><th>チーム</th><th>勝</th><th>敗</th><th>勝率</th><th>差</th></tr></thead><tbody>${rows.map(row).join("")}</tbody></table>`;
 }
 function directory() {
@@ -204,6 +203,7 @@ function render(refresh = false) {
   app.setAttribute("aria-labelledby", rank ? "standings-tab" : "games-tab");
   const heading = rank
     ? `
+    <div class="standings-info"></div>
     <div class="switch">
       <button data-conf="west" aria-pressed="${conference === "west"}">ウェスタン</button>
       <button data-conf="east" aria-pressed="${conference === "east"}">イースタン</button>
@@ -212,18 +212,16 @@ function render(refresh = false) {
   app.innerHTML = `${heading}<div id="content" aria-live="polite"></div>`;
   const content = element("#content");
   if (rank) {
+    const showStandings = (value: Table) => {
+      table = value;
+      element(".standings-info").innerHTML = `
+        <span>${esc(value.season)}</span>
+        ${value.updated ? `<time datetime="${value.updated}+09:00">${value.updated.replace("T", " ")} 更新</time>` : ""}`;
+      content.innerHTML = standings(value);
+    };
     if (refresh) table = undefined;
-    if (table) content.innerHTML = standings(table);
-    else
-      load<Table>(
-        "standings",
-        content,
-        (value) => {
-          table = value;
-          content.innerHTML = standings(value);
-        },
-        true,
-      );
+    if (table) showStandings(table);
+    else load<Table>("standings", content, showStandings, true);
     return;
   }
   const show = (data: Game[], time: string) => {

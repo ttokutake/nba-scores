@@ -121,6 +121,20 @@ small {
   color: white;
   box-shadow: none;
 }
+.standings-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.standings-info time {
+  margin-left: auto;
+}
+.standings-info:not(:empty) {
+  margin-bottom: 10px;
+}
 .rank small {
   font-size: 11px;
 }
