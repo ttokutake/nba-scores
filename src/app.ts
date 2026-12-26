@@ -82,7 +82,7 @@ function playerTable(box: Players) {
     )
     .join("");
   return rows
-    ? `<table class="players"><thead><tr><th>選手</th><th>分</th><th>得点</th><th>REB</th><th>AST</th></tr></thead><tbody>${rows}</tbody></table>`
+    ? `<table class="players" aria-label="選手成績"><thead><tr><th>選手</th><th>MIN</th><th>PTS</th><th>REB</th><th>AST</th></tr></thead><tbody>${rows}</tbody></table>`
     : "<p>選手成績は未配信です。</p>";
 }
 function standings(t: Table) {
@@ -146,19 +146,16 @@ function detail(g: Game, recoverGame: boolean) {
         `<button data-side="${s}" aria-pressed="${side === s}">${teams[g[s].code]}</button>`,
     )
     .join("");
-  app.setAttribute("aria-labelledby", "game-title");
+  app.removeAttribute("aria-labelledby");
+  app.setAttribute("aria-label", "試合詳細");
   app.innerHTML = `
-    <div class="title">
-      <a href="#games">‹ 一覧へ</a><h1 id="game-title">試合詳細</h1>
-    </div>
     <section class="detail">
-      <p>${label(date)}　${g.time}（日本時間）</p>
+      <p>${label(date)}　${g.time} 開始</p>
       ${card(g, "detail")}
       <p>左がホーム　${esc(g.venue)}</p>
       ${periodTable(g)}
     </section>
-    <h2>選手成績</h2>
-    <div id="box" aria-live="polite"></div>`;
+    <section id="box" aria-label="選手成績" aria-live="polite"></section>`;
   const box = element("#box");
   if (!g.box) {
     box.innerHTML = "<p>選手成績は未配信です。</p>";
@@ -200,6 +197,7 @@ function render(refresh = false) {
     games = undefined;
   }
   const selected = Number(route?.[2]);
+  app.removeAttribute("aria-label");
   app.setAttribute("aria-labelledby", rank ? "standings-tab" : "games-tab");
   const heading = rank
     ? `

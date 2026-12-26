@@ -12,7 +12,6 @@
   box-sizing: border-box;
 }
 body,
-h1,
 h2,
 p,
 ul {
@@ -22,7 +21,6 @@ ul {
   width: min(100% - 28px, 660px);
   margin: auto;
 }
-.title,
 .dates,
 nav div,
 .switch,
@@ -141,11 +139,8 @@ small {
 .week [aria-pressed="true"] small {
   color: #ffac82;
 }
-.title {
-  margin-bottom: 10px;
-}
-h1 {
-  font-size: 19px;
+.detail {
+  margin-bottom: 14px;
 }
 nav a {
   flex: 1;
@@ -156,7 +151,6 @@ nav a {
   border-top: 3px solid transparent;
 }
 .dates button,
-.title a,
 .notice a,
 [role="alert"] button {
   display: inline-flex;
@@ -168,7 +162,6 @@ nav a {
   border-radius: 10px;
   color: #205782;
 }
-.title a,
 .notice a,
 [role="alert"] button {
   font-size: 14px;
