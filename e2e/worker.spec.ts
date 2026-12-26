@@ -269,8 +269,9 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await page.reload();
       await expect(main).toHaveAccessibleName("順位表");
       await expect(removed).toHaveCount(0);
-      await expect(main).not.toContainText(/順位表|差は首位/);
-      await expect(main).toContainText("2026-12-26 16:30 更新");
+      await expect(main).not.toContainText(/順位表|差は首位|日本時間/);
+      await expect(main.getByText("2026-27", { exact: true })).toBeVisible();
+      await expect(main.locator("time")).toHaveText("2026-12-26 16:30 更新");
       const tabs = page.locator("[data-conf]");
       await expect(tabs).toHaveText(["ウェスタン", "イースタン"]);
       await expect(tabs.first()).toHaveAttribute("aria-pressed", "true");
