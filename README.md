@@ -60,7 +60,8 @@ CHROMIUM_PATH=/usr/bin/chromium pnpm test:e2e
 試合詳細の選手名に付く 2W は配布名簿の更新時点の契約を示します。Worker で既存のロスター応答に付加し、SportAPI への追加照会は行いません。Vite 単体では表示されません。
 
 - [SportsDataverse のシーズン別名簿](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/nba_stats_rosters) の `supplemental_status=1` を現在の2-way契約の候補として扱います。試合当時の契約は判定しません。チームと正規化した表示名が両名簿で一意に一致した人に限定します。生年月日の照合や別サービス間の選手IDの比較はしません。
-- 共有する Scores が日程などのアクセス時に24時間に1度、配布情報とCSVをバックグラウンドで取得します。全30チームを検証し、1チーム3人までのチーム・氏名のハッシュと更新・再取得時刻だけを別キーに保存します。ハッシュは匿名化を保証しません。CSV更新から36時間または次の取得期限で表示を停止します。初回取得中、異常時、照合不能時は2Wを付けません。
+- 共有する Scores が日程などのアクセス時に通常24時間に1度、配布情報とCSVをバックグラウンドで取得します。全30チームを検証し、1チーム3人までのチーム・氏名のハッシュと更新・再取得時刻、失敗時の分類だけを別キーに保存します。ハッシュは匿名化を保証しません。CSV更新から36時間または次の取得期限で表示を停止します。初回取得中、異常時、照合不能時は2Wを付けません。
+- 取得失敗時は1時間後、連続失敗時は6時間後以降のアクセスで再取得します。配布元が指定した Retry-After が長ければそちらを優先します。ロスター応答の `X-Two-Way-Status` で取得中、配布情報やCSVの取得失敗、検証エラー、照合結果を区別できます。
 - Data: [SportsDataverse (sportsdataverse.org)](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/nba_stats_rosters), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。配布名簿を上記の方法で加工しています。[利用条件](https://github.com/sportsdataverse/sportsdataverse-data/blob/main/DATA-USE.md) は私的研究を認めています。編纂物のライセンスとは別に、[NBA側の条件](https://www.nba.com/termsofuse) に照らした一般公開の可否は未確認です。
 
 ## 本番配信
