@@ -207,6 +207,20 @@ function notice(code: string, rank: boolean) {
   };
   return `<p role="alert">${message[code] ?? "データを取得できませんでした。"} <button data-reload>再試行</button></p>`;
 }
+// Reuse only details from the current schedule in this tab. A reload starts fresh.
+const details = new Map<string, { expires: number; data: unknown }>();
+async function read(path: string, signal: AbortSignal) {
+  const start = Date.now();
+  const hit = details.get(path);
+  if (hit && hit.expires > start)
+    return { ok: true, data: hit.data, error: undefined };
+  const response = await fetch(`/api/${path}`, { signal });
+  const { data, error } = await response.json();
+  const seconds = Number(response.headers.get("X-Reuse-Seconds"));
+  if (response.ok && !signal.aborted && seconds > 0)
+    details.set(path, { expires: start + seconds * 1000, data });
+  return { ok: response.ok, data, error };
+}
 async function load<T>(
   path: string,
   element: HTMLElement,
@@ -217,10 +231,9 @@ async function load<T>(
   const { signal } = request;
   element.innerHTML = '<p role="status">読み込み中…</p>';
   try {
-    const response = await fetch(`/api/${path}`, { signal });
-    const body = await response.json();
+    const body = await read(path, signal);
     if (signal.aborted) return;
-    if (response.ok) show(body.data);
+    if (body.ok) show(body.data);
     // A sleeping Durable Object may have lost its in-memory game list.
     else if (recoverGame && body.error === "game") render(true);
     else element.innerHTML = notice(body.error, rank);
@@ -236,11 +249,9 @@ async function rosterRows(
   signal: AbortSignal,
 ) {
   try {
-    const response = await fetch(`/api/games/${game}/roster/${team}`, {
-      signal,
-    });
+    const response = await read(`games/${game}/roster/${team}`, signal);
     if (!response.ok) return "";
-    const members: RosterPlayer[] = (await response.json()).data.members;
+    const members: RosterPlayer[] = response.data.members;
     return members
       .filter((p) => !recorded.has(p.id))
       .map((p) => {
@@ -373,7 +384,10 @@ function render(refresh = false) {
     content.innerHTML = links || "<p>この日の試合はありません。</p>";
   };
   if (games && !refresh) show(games);
-  else load<Game[]>(`games/${date}`, content, show);
+  else {
+    details.clear();
+    load<Game[]>(`games/${date}`, content, show);
+  }
 }
 
 function choose(day: string) {

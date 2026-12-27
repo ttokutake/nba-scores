@@ -7,6 +7,7 @@ import {
   type Players,
   type RosterPlayer,
   type Row,
+  sides,
   type Table,
   type Team,
 } from "../src/model.ts";
@@ -116,14 +117,18 @@ function payload(raw: unknown) {
   if (r.success !== true) throw Error("upstream");
   return r;
 }
-export function games(raw: unknown, date: string): Game[] {
+export function games(
+  raw: unknown,
+  date: string,
+): (Game & { finalUpdate: number | null })[] {
   const r = payload(raw);
   if (r.date !== date || r.tz !== "Asia/Tokyo") throw Error("date");
   return list(r.data)
     .map((value) => {
       const g = obj(value),
         state = str(g.status);
-      const time = japan(new Date(str(g.start)));
+      const start = new Date(str(g.start));
+      const time = japan(start);
       if (
         obj(g.league).slug !== "nba" ||
         !time.startsWith(date) ||
@@ -131,9 +136,19 @@ export function games(raw: unknown, date: string): Game[] {
       )
         throw Error("game");
       const live = !["NS", "FT", "AOT", "CANC", "POST"].includes(state);
-      const played = live || state === "FT" || state === "AOT";
+      const final = state === "FT" || state === "AOT";
+      const played = live || final;
+      const updated = Date.parse(str(g.updated_at));
       return {
         id: id(g.id),
+        finalUpdate:
+          final &&
+          g.live !== true &&
+          g.has_boxscore === true &&
+          updated > start.getTime() &&
+          updated <= Date.now()
+            ? updated
+            : null,
         time: time.slice(11),
         status: [states[state], live ? str(g.clock) : ""].join(" ").trim(),
         live,
@@ -229,4 +244,47 @@ export function players(raw: unknown, game: number): Players {
         stl: num(p.stl),
       }));
   return { home: side(data.home), away: side(data.away) };
+}
+
+// A box score can be partial even when the game is marked final.
+export function completeBox(
+  raw: unknown,
+  box: Players,
+  updated: number,
+  scores: Record<keyof Players, number | null>,
+) {
+  const game = obj(obj(raw).game);
+  if (
+    (game.status !== undefined &&
+      game.status !== "FT" &&
+      game.status !== "AOT") ||
+    game.live === true ||
+    game.has_boxscore === false ||
+    (game.updated_at !== undefined &&
+      Date.parse(str(game.updated_at)) !== updated)
+  )
+    return false;
+  const { home, away } = scores;
+  if (!home || !away || home === away) return false;
+  const seen = new Set<number>();
+  for (const side of sides) {
+    let points = 0;
+    let count = 0;
+    for (const { id, dnp, name, position: _, starter: __, ...stats } of box[
+      side
+    ]) {
+      if (!id || !name || seen.has(id)) return false;
+      seen.add(id);
+      if (dnp) continue;
+      if (
+        stats.pts === null ||
+        Object.values(stats).some((n) => n === null || n < 0)
+      )
+        return false;
+      points += stats.pts;
+      count++;
+    }
+    if (count < 5 || points !== scores[side]) return false;
+  }
+  return true;
 }
