@@ -1036,10 +1036,9 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
           ),
         ),
       ).toBe(true);
-      await expect(page.locator(".contracts")).toContainText(
-        "試合当時とは限りません",
-      );
-      await expect(page.locator(".contracts a")).toHaveText([
+      const note = page.locator("#stats + .contracts:last-child");
+      await expect(note).toContainText("試合当時とは限りません");
+      await expect(note.getByRole("link")).toHaveText([
         "SportsDataverse",
         "CC BY 4.0",
       ]);
@@ -1054,6 +1053,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(page.locator(".contracts")).toHaveCount(0);
       await page.locator('[data-side="home"]').tap();
       await expect(marked).toHaveCount(2);
+      await expect(note).toBeVisible();
     }
     expect(external).toHaveLength(2);
     expect(calls).toEqual([...detailCalls, `${upstream}teams/12/roster`]);

@@ -469,7 +469,7 @@ function markContracts(
   const note = document.createElement("small");
   note.className = "contracts";
   note.innerHTML = `2W は現在の2-way契約（試合当時とは限りません）<br>CSV ${japan(new Date(labels.updated)).slice(0, 10)} 更新 · <a href="https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/nba_stats_rosters">SportsDataverse</a> 加工 · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>`;
-  element("#stats").before(note);
+  element("#stats").after(note);
   const timer = setTimeout(() => {
     for (const cell of marked) {
       cell.classList.remove("two-way");
