@@ -5,6 +5,7 @@ import {
   japan,
   type Player,
   type Players,
+  type RosterPlayer,
   type Row,
   type Side,
   shift,
@@ -228,6 +229,31 @@ async function load<T>(
   }
 }
 
+async function rosterRows(
+  game: number,
+  team: Side,
+  recorded: Set<number | null>,
+  signal: AbortSignal,
+) {
+  try {
+    const response = await fetch(`/api/games/${game}/roster/${team}`, {
+      signal,
+    });
+    if (!response.ok) return "";
+    const members: RosterPlayer[] = (await response.json()).data.members;
+    return members
+      .filter((p) => !recorded.has(p.id))
+      .map((p) => {
+        const name = esc(p.name);
+        return `<tr class="roster"><th scope="row" aria-label="${name}（現ロスター・試合記録なし）">${name}<small>現ロスター</small></th>${"<td>-</td>".repeat(12)}</tr>`;
+      })
+      .join("");
+  } catch {
+    // The box score remains usable without current roster data.
+    return "";
+  }
+}
+
 function detail(g: Game, recoverGame: boolean) {
   const toggles = sides
     .map(
@@ -256,9 +282,24 @@ function detail(g: Game, recoverGame: boolean) {
     (data) => {
       box.innerHTML = `<div class="switch">${toggles}</div><div id="stats" role="region" aria-label="選手成績の横スクロール" tabindex="0"></div>`;
       const stats = element("#stats");
+      const recorded = new Set([...data.home, ...data.away].map((p) => p.id));
+      const rosters: Partial<Record<Side, Promise<string>>> = {};
       const showPlayers = () => {
         sizeRatios(stats, data[side]);
         stats.innerHTML = playerTable(data);
+        const body = stats.querySelector("tbody");
+        if (!body || recorded.has(null)) return;
+        const selected = side;
+        rosters[selected] ??= rosterRows(
+          g.id,
+          selected,
+          recorded,
+          request.signal,
+        );
+        rosters[selected].then((html) => {
+          if (body.isConnected && html)
+            body.insertAdjacentHTML("beforeend", html);
+        });
       };
       showPlayers();
       const buttons = box.querySelectorAll<HTMLButtonElement>("[data-side]");
