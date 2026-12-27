@@ -506,3 +506,140 @@ test("roster requests honor no-store and share the secondary budget with a lower
   assert.equal(budget?.extra, 30);
   assert.equal(budget?.month, 31);
 });
+
+const finished = {
+  ...fixtures[0],
+  status: "FT",
+  has_boxscore: true,
+  updated_at: "2026-12-25T20:00:00Z",
+  home: { abbreviation: "NYK", score: 100 },
+  away: { abbreviation: "SAS", score: 90 },
+};
+const five = (offset: number, pts: number) =>
+  Array.from({ length: 5 }, (_, i) => ({
+    player: { id: offset + i, name: "Sample" },
+    minutes: 48,
+    pts,
+    ast: 4,
+    reb: 7,
+    oreb: 2,
+    dreb: 5,
+    fgm: 8,
+    fga: 17,
+    tpm: 2,
+    tpa: 4,
+    tov: 1,
+    blk: 0,
+    stl: 1,
+  }));
+const complete = {
+  success: true,
+  game: { id: 1 },
+  data: { home: five(1, 20), away: five(6, 18) },
+};
+const playerPath = "/api/games/1/players";
+
+function simulation(
+  schedule = finished,
+  box: unknown = complete,
+  headers: HeadersInit = {},
+) {
+  let calls = 0;
+  const gateway = memoryGateway(async (url) => {
+    if (String(url).endsWith("/players")) {
+      calls++;
+      return Response.json(box, { headers });
+    }
+    return Response.json({ ...base, data: [schedule] });
+  });
+  const read = (route = playerPath) => gateway.handle(request(route), "dummy");
+  return { read, calls: () => calls };
+}
+
+test("final player TTL uses elapsed time across JST midnight, not the game date", async () => {
+  for (const [elapsed, ttl] of [
+    [0, 900],
+    [10799, 900],
+    [10800, 3600],
+    [86399, 3600],
+    [86400, 86400],
+  ]) {
+    vi.setSystemTime(Date.parse(finished.updated_at) + elapsed * 1000);
+    const { read, calls } = simulation({ ...finished, status: "AOT" });
+    await read(path);
+    const [a, b] = await Promise.all([read(), read()]);
+    assert.equal(a.headers.get("X-Reuse-Seconds"), String(ttl));
+    assert.equal(b.status, 200);
+    vi.setSystemTime(Date.now() + ttl * 1000 - 1000);
+    assert.equal((await read()).headers.get("X-Reuse-Seconds"), "1");
+    assert.equal(calls(), 1);
+    vi.setSystemTime(Date.now() + 1000);
+    await read();
+    assert.equal(calls(), 2);
+  }
+});
+
+test("a later schedule correction invalidates an older box before expiry", async () => {
+  vi.setSystemTime(new Date("2026-12-28"));
+  const schedule = { ...finished };
+  const box = structuredClone(complete);
+  const { read, calls } = simulation(schedule, box);
+  await read(path);
+  await read();
+  vi.setSystemTime(Date.now() + 1800_000);
+  schedule.updated_at = new Date().toISOString();
+  box.data.home[0].ast = 7;
+  await read(path);
+  const result = await read();
+  assert.equal((await result.json()).data.home[0].ast, 7);
+  assert.equal(result.headers.get("X-Reuse-Seconds"), "900");
+  assert.equal(calls(), 2);
+});
+
+test("only complete, consistent final scores qualify for longer reuse", async () => {
+  vi.setSystemTime(new Date("2026-12-28"));
+  for (const status of ["NS", "CANC", "POST", "unknown"]) {
+    const { read, calls } = simulation({ ...finished, status });
+    await read(path);
+    assert.equal((await read()).status, 404);
+    assert.equal(calls(), 0);
+  }
+  for (const { read } of [
+    simulation({ ...finished, status: "Q3" }),
+    simulation({ ...finished, updated_at: "" }),
+    simulation({ ...finished, updated_at: "2026-12-31T00:00:00Z" }),
+    simulation({ ...finished, home: { ...finished.home, score: 101 } }),
+    simulation(finished, { ...complete, game: { id: 1, status: "Q4" } }),
+    simulation(finished, { ...complete, data: { home: [], away: [] } }),
+    simulation(finished, {
+      ...complete,
+      data: {
+        ...complete.data,
+        away: five(6, 18).map((p) => ({ ...p, reb: null })),
+      },
+    }),
+  ]) {
+    await read(path);
+    assert.equal((await read()).headers.get("X-Reuse-Seconds"), "900");
+  }
+});
+
+test("short provider freshness and storage prohibitions apply to both layers", async () => {
+  vi.setSystemTime(new Date("2026-12-28"));
+  for (const policy of ["no-cache", "no-store", "private", "max-age=0"]) {
+    const { read, calls } = simulation(finished, complete, {
+      "Cache-Control": policy,
+    });
+    await read(path);
+    assert.equal((await read()).headers.has("X-Reuse-Seconds"), false);
+    await read();
+    assert.equal(calls(), 2);
+  }
+  const { read } = simulation(finished, complete, {
+    "Cache-Control": "max-age=90,s-maxage=50",
+    Age: "10",
+    Expires: new Date(Date.now() + 30000).toUTCString(),
+  });
+  await read(path);
+  assert.equal((await read()).headers.get("X-Reuse-Seconds"), "30");
+});

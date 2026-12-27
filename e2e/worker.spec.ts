@@ -761,6 +761,57 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await tabs.first().tap();
       await expect(page.locator(".rank tbody")).toContainText("ウォリアーズ");
     }
+    expect(calls.filter((url) => url.endsWith("/roster"))).toEqual([
+      `${upstream}teams/31/roster`,
+      `${upstream}teams/12/roster`,
+    ]);
+    expect(calls.filter((url) => url.endsWith("/2/players"))).toHaveLength(1);
+
+    // Count SportAPI requests at the workerd outbound boundary, not browser fetches.
+    const cold = async () => {
+      await mf.setOptions(options(true));
+      calls.length = 0;
+    };
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.clock.setFixedTime(new Date(`${date}T05:00:00Z`));
+    await cold();
+    await page.goto(origin);
+    await expect(page.locator(".game")).toBeVisible();
+    expect(calls).toEqual([upstream + datePath(0)]);
+    await page.locator(".game").tap();
+    const roster = page.locator(".roster");
+    await expect(roster).toBeVisible();
+    const detailCalls = [datePath(0), "games/2/players", "teams/31/roster"].map(
+      (path) => upstream + path,
+    );
+    expect(calls).toEqual(detailCalls);
+    const awayFailed = page.waitForResponse((r) =>
+      r.url().endsWith("/roster/away"),
+    );
+    await page.locator('[data-side="away"]').tap();
+    expect((await awayFailed).status()).toBe(502);
+    await page.locator('[data-side="home"]').tap();
+    await expect(roster).toBeVisible();
+    expect(calls).toEqual([...detailCalls, `${upstream}teams/12/roster`]);
+    await page.goBack();
+    await expect(page.locator(".game")).toBeVisible();
+    await cold();
+    await page.locator(".game").tap();
+    await expect(roster).toBeVisible();
+    expect(calls).toEqual([]);
+    await page.reload();
+    await expect(roster).toBeVisible();
+    expect(calls).toEqual(detailCalls);
+    await page.reload();
+    await expect(roster).toBeVisible();
+    expect(calls).toEqual(detailCalls);
+    await cold();
+    await page.getByRole("link", { name: "順位表" }).tap();
+    await expect(page.locator(".rank tbody tr")).toHaveCount(15);
+    await page.getByText("イースタン").tap();
+    await expect(page.locator(".rank tbody")).toContainText("セルティックス");
+    expect(calls).toEqual([`${upstream}standings/nba`]);
+
     for (const [offset, status, code] of [
       [3, 502, "auth"],
       [5, 502, "upstream"],
@@ -773,11 +824,6 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       expect(response.status).toBe(status);
       expect(await response.json()).toEqual({ error: code });
     }
-    expect(calls.filter((url) => url.endsWith("/roster"))).toEqual([
-      `${upstream}teams/31/roster`,
-      `${upstream}teams/12/roster`,
-    ]);
-    expect(calls.filter((url) => url.endsWith("/2/players"))).toHaveLength(1);
     expect(calls.some((url) => url.endsWith(datePath(6)))).toBe(false);
     await page.getByRole("link", { name: "日程・結果" }).tap();
     await page.getByLabel("日付を選択").fill(shift(date, 1));

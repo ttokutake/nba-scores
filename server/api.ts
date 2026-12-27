@@ -1,7 +1,29 @@
-import { dateRange, japan, validDay } from "../src/model.ts";
-import { games, players, roster, standings, teamIds } from "./adapter.ts";
+import { dateRange, japan, type Players, validDay } from "../src/model.ts";
+import {
+  completeBox,
+  games,
+  players,
+  roster,
+  standings,
+  teamIds,
+} from "./adapter.ts";
 
-type Fixture = { date: string; home: number; away: number };
+type Fixture = {
+  date: string;
+  home: number;
+  away: number;
+  finalUpdate: number | null;
+  scores: { home: number | null; away: number | null };
+};
+
+// SportAPI reports the last game update, not the time of the final buzzer.
+function playerTtl(fixture: Fixture, box: Players, raw: unknown) {
+  if (!fixture.finalUpdate) return 900;
+  const age = Date.now() - fixture.finalUpdate;
+  if (age < 3 * 3600_000) return 900;
+  if (!completeBox(raw, box, fixture.finalUpdate, fixture.scores)) return 900;
+  return age < 24 * 3600_000 ? 3600 : 86400;
+}
 function route(path: string, eligible: Map<number, Fixture>) {
   if (path === "/api/standings")
     return { path: "standings/nba", parse: standings, ttl: 3600, extra: false };
@@ -34,14 +56,20 @@ function route(path: string, eligible: Map<number, Fixture>) {
     };
   }
   const game = path.match(/^\/api\/games\/([1-9]\d{0,9})\/players$/)?.[1];
-  if (game)
+  if (game) {
+    const fixture = eligible.get(Number(game));
     return {
+      fixture,
+      cacheKey: fixture?.finalUpdate
+        ? `players/${game}/${fixture.finalUpdate}/${fixture.scores.home}/${fixture.scores.away}`
+        : undefined,
       path: `games/${game}/players`,
       parse: (data: unknown) => players(data, Number(game)),
       ttl: 900,
       game: Number(game),
       extra: true,
     };
+  }
 }
 export type Budget = {
   date: string;
@@ -59,7 +87,12 @@ type Storage = {
   get: (key: string) => Promise<Budget | undefined>;
   put: (key: string, b: Budget) => Promise<void>;
 };
-type Result = { status: number; body: unknown; retry?: number };
+type Result = {
+  status: number;
+  body: unknown;
+  retry?: number;
+  reuseUntil?: number;
+};
 const error = (status: number, code: string, retry?: number): Result => ({
   status,
   body: { error: code },
@@ -70,6 +103,11 @@ export function reply(result: Result) {
     "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
   });
+  if (result.reuseUntil)
+    headers.set(
+      "X-Reuse-Seconds",
+      String(Math.max(0, Math.floor((result.reuseUntil - Date.now()) / 1000))),
+    );
   if (result.retry) headers.set("Retry-After", String(result.retry));
   return Response.json(result.body, { status: result.status, headers });
 }
@@ -163,7 +201,12 @@ export class Gateway {
     }
     if (!response.ok)
       return error(502, response.status === 401 ? "auth" : "upstream");
-    const body = target.parse(await response.json());
+    const raw: unknown = await response.json();
+    const body = target.parse(raw);
+    let data: unknown = body;
+    let limit = target.ttl;
+    if (target.fixture && "home" in body)
+      limit = playerTtl(target.fixture, body, raw);
     if (target.date && Array.isArray(body)) {
       const { min, max } = dateRange();
       for (const [id, { date: day }] of this.eligible) {
@@ -174,29 +217,38 @@ export class Gateway {
         if (g.box)
           this.eligible.set(g.id, {
             date: target.date,
+            finalUpdate: g.finalUpdate,
+            scores: { home: g.home.score, away: g.away.score },
             home: teamIds[g.home.code],
             away: teamIds[g.away.code],
           });
+      data = body.map(({ finalUpdate: _, ...game }) => game);
     }
-    const result = { status: 200, body: { data: body, fetchedAt: japan() } };
+    const result: Result = { status: 200, body: { data, fetchedAt: japan() } };
     const policy = response.headers.get("Cache-Control") ?? "";
     const max = policy.match(/\bmax-age\s*=\s*"?(\d+)/i)?.[1];
     const shared = policy.match(/\bs-maxage\s*=\s*"?(\d+)/i)?.[1];
     const age = Number(response.headers.get("Age"));
     const expires = response.headers.get("Expires");
     const ttl = Math.min(
-      target.ttl,
-      Number(max ?? target.ttl) - age,
-      Number(shared ?? target.ttl) - age,
-      expires ? (Date.parse(expires) - Date.now()) / 1000 : target.ttl,
+      Math.min(limit, Number(max ?? limit), Number(shared ?? limit)) -
+        Math.max(0, age),
+      expires ? (Date.parse(expires) - Date.now()) / 1000 : limit,
     );
-    if (ttl > 0 && !/no-store|no-cache|private/i.test(policy))
-      this.remember(target.path, result, ttl);
+    if (ttl > 0 && !/no-store|no-cache|private/i.test(policy)) {
+      if (target.game) result.reuseUntil = Date.now() + ttl * 1000;
+      this.remember(target.cacheKey ?? target.path, result, ttl);
+    }
     return result;
   }
   private remember(path: string, result: Result, ttl: number) {
-    if (this.cache.size >= 64)
-      this.cache.delete(this.cache.keys().next().value ?? "");
+    this.cache.delete(path);
+    if (this.cache.size >= 64) {
+      for (const [key, item] of this.cache)
+        if (item.expires <= Date.now()) this.cache.delete(key);
+      if (this.cache.size >= 64)
+        this.cache.delete(this.cache.keys().next().value ?? "");
+    }
     this.cache.set(path, { expires: Date.now() + ttl * 1000, result });
   }
   async handle(req: Request, key?: string) {
@@ -208,18 +260,19 @@ export class Gateway {
     const id = target.game;
     if (id && !validDay(this.eligible.get(id)?.date ?? ""))
       return reply(error(404, "game"));
-    const hit = this.cache.get(target.path);
+    const cacheKey = target.cacheKey ?? target.path;
+    const hit = this.cache.get(cacheKey);
     if (hit && hit.expires > Date.now()) return reply(hit.result);
-    let work = this.pending.get(target.path);
+    let work = this.pending.get(cacheKey);
     if (!work) {
       work = this.load(target, key)
         .catch(() => error(502, "upstream"))
         .then((result) => {
-          if (result.status === 502) this.remember(target.path, result, 30);
+          if (result.status === 502) this.remember(cacheKey, result, 30);
           return result;
         })
-        .finally(() => this.pending.delete(target.path));
-      this.pending.set(target.path, work);
+        .finally(() => this.pending.delete(cacheKey));
+      this.pending.set(cacheKey, work);
     }
     return reply(await work);
   }
