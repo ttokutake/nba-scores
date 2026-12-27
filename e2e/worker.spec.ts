@@ -53,6 +53,9 @@ function fixture(path: string) {
         { id: 1, name: "Already recorded", team_id: 31 },
         { id: 3, name: "Now traded", team_id: 31 },
         { id: 100, name: "New Alexander-Washington", team_id: 31 },
+        { id: 103, name: "Alex Smith", team_id: 31 },
+        { id: 102, name: "Éric Green", team_id: 31 },
+        { id: 101, name: "alex smith", team_id: 31 },
       ],
     };
   if (path === "games/2/players") {
@@ -507,8 +510,15 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       const added = stats.getByRole("rowheader", {
         name: "New Alexander-Washington（現ロスター・試合記録なし）",
       });
+      await expect(added).toHaveText("New Alexander-Washington");
       await expect(added).toHaveCSS("color", "rgb(82, 98, 123)");
-      await expect(stats.locator("tbody tr")).toHaveCount(7);
+      await expect(stats.locator("tbody tr")).toHaveCount(10);
+      await expect(stats.locator("tbody tr:nth-child(n+7) th")).toHaveText([
+        "alex smith",
+        "Alex Smith",
+        "Éric Green",
+        "New Alexander-Washington",
+      ]);
       await expect(stats.locator("tbody tr:last-child td")).toHaveText(
         Array(12).fill("-"),
       );
@@ -779,7 +789,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     await expect(page.locator(".game")).toBeVisible();
     expect(calls).toEqual([upstream + datePath(0)]);
     await page.locator(".game").tap();
-    const roster = page.locator(".roster");
+    const roster = page.locator(".roster").first();
     await expect(roster).toBeVisible();
     const detailCalls = [datePath(0), "games/2/players", "teams/31/roster"].map(
       (path) => upstream + path,
