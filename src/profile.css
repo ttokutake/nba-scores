@@ -148,6 +148,12 @@ html:has(dialog[open]) {
   --stat-count: 8;
   --name-width: 92px;
 }
+.recent col.ft {
+  width: var(--ft-width);
+}
+.recent .ratio.ft::after {
+  content: var(--ft-sample);
+}
 .players tbody th:has(.player-name) {
   padding-block: 1px;
 }
