@@ -643,3 +643,103 @@ test("short provider freshness and storage prohibitions apply to both layers", a
   await read(path);
   assert.equal((await read()).headers.get("X-Reuse-Seconds"), "30");
 });
+
+test("profiles require an NBA record, share pending work, honor expiry and never expose raw details", async () => {
+  let calls = 0;
+  const gateway = memoryGateway(async (url) => {
+    if (String(url).endsWith("league=nba"))
+      return Response.json({
+        ...base,
+        data: [{ ...fixtures[0], status: "FT" }],
+      });
+    if (String(url).endsWith("/games/1/players"))
+      return Response.json({
+        success: true,
+        game: { id: 1 },
+        data: { home: [{ player: { id: 42, name: "Sample" } }], away: [] },
+      });
+    if (String(url).endsWith("/teams/1/roster"))
+      return Response.json({
+        success: true,
+        team: { id: 1 },
+        data: [{ id: 43, team_id: 1, name: "Another" }],
+      });
+    calls++;
+    const id = Number(String(url).split("/").at(-1));
+    assert.equal(url, `https://sportapi.ai/api/basketball/players/${id}`);
+    return Response.json(
+      {
+        success: true,
+        data: {
+          id,
+          name: "Sample",
+          jersey: 0,
+          birth_date: "2000-12-27",
+          private: "hidden",
+          seasons: [
+            { season: "2025-26", league: { slug: "nba" }, games: 25, ast: 0 },
+            {
+              season: "2026-27",
+              league: { slug: "nba" },
+              team: { id: 15 },
+              fg_pct: 51.2,
+            },
+            { season: "2020-21", league: { slug: "other" } },
+          ],
+          last_games: [
+            {
+              league_id: 1,
+              start: "2026-12-25T16:00:00Z",
+              pts: 0,
+              opponent: { id: 34 },
+            },
+            { league_id: 5, start: "2026-12-25T16:00:00Z" },
+          ],
+        },
+      },
+      {
+        headers: {
+          "cache-control": id === 42 ? "max-age=40" : "no-store",
+          age: "10",
+        },
+      },
+    );
+  });
+  const get = (id: string) =>
+    gateway.handle(request(`/api/players/${id}`), "key");
+  assert.equal((await get("42")).status, 404);
+  await gateway.handle(request(), "key");
+  assert.equal((await get("42")).status, 404);
+  await gateway.handle(request("/api/games/1/players"), "key");
+  for (const id of ["0", "042", "42/", "42?x=1", "43", "9999999999"])
+    assert.equal((await get(id)).status, 404);
+  assert.equal(calls, 0);
+  const [first, second] = await Promise.all([get("42"), get("42")]);
+  assert.equal(calls, 1);
+  assert.equal(first.headers.get("X-Reuse-Seconds"), "30");
+  assert.equal(second.status, 200);
+  const { data } = await first.json();
+  assert.equal(data.age, 25);
+  assert.equal(data.jersey, "0");
+  assert.equal(data.seasons.length, 2);
+  assert.equal(data.seasons[0].team, "OKC");
+  assert.equal(data.seasons[1].ast, 0);
+  assert.equal(data.recent.length, 1);
+  assert.equal(data.recent[0].day, date);
+  assert.equal(data.recent[0].opponent, "WSH");
+  assert.equal(data.recent[0].pts, 0);
+  assert.equal(data.recent[0].ast, null);
+  assert.doesNotMatch(JSON.stringify(data), /birth|hidden|private/);
+  await get("42");
+  assert.equal(calls, 1);
+  vi.setSystemTime(Date.now() + 30000);
+  await get("42");
+  assert.equal(calls, 2);
+  await gateway.handle(request("/api/games/1/roster/home"), "key");
+  for (let i = 0; i < 2; i++)
+    assert.equal((await get("43")).headers.has("X-Reuse-Seconds"), false);
+  assert.equal(calls, 4);
+  vi.setSystemTime(Date.now() + 86400000);
+  assert.equal((await get("43")).status, 404);
+  assert.equal(calls, 4);
+});

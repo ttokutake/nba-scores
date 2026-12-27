@@ -5,6 +5,7 @@ import {
   japan,
   type Player,
   type Players,
+  type Profile,
   type RosterPlayer,
   type Row,
   sides,
@@ -287,4 +288,94 @@ export function completeBox(
     if (count < 5 || points !== scores[side]) return false;
   }
   return true;
+}
+
+function knownTeam(value: unknown) {
+  if (!value || typeof value !== "object") return null;
+  const team = obj(value);
+  return codes.find((c) => teamIds[c] === team.id) ?? null;
+}
+
+export function profile(raw: unknown, playerId: number): Profile {
+  const p = obj(payload(raw).data);
+  if (p.id !== playerId || !str(p.name).trim()) throw Error("player");
+  const birth = str(p.birth_date);
+  const today = japan().slice(0, 10);
+  let age: number | null = null;
+  if (
+    /^\d{4}-\d{2}-\d{2}$/.test(birth) &&
+    Number.isFinite(Date.parse(birth)) &&
+    new Date(birth).toISOString().startsWith(birth)
+  ) {
+    const years =
+      Number(today.slice(0, 4)) -
+      Number(birth.slice(0, 4)) -
+      Number(today.slice(5) < birth.slice(5));
+    if (years > 0 && years < 120) age = years;
+  }
+  const rows = (v: unknown): Obj[] =>
+    Array.isArray(v) ? v.filter((r) => r && typeof r === "object") : [];
+  const line = (r: Obj) => ({
+    min: num(r.minutes),
+    pts: num(r.pts),
+    ast: num(r.ast),
+    reb: num(r.reb),
+    stl: num(r.stl),
+    blk: num(r.blk),
+  });
+  const seasons = rows(p.seasons)
+    .flatMap((r) => {
+      const season = str(r.season);
+      if (
+        (r.league as Obj | undefined)?.slug !== "nba" ||
+        !/^\d{4}-\d{2}$/.test(season)
+      )
+        return [];
+      return [
+        {
+          ...line(r),
+          season,
+          stage: str(r.stage),
+          team: knownTeam(r.team),
+          games: num(r.games),
+          fg: num(r.fg_pct),
+          three: num(r.tp_pct),
+          ft: num(r.ft_pct),
+        },
+      ];
+    })
+    .sort((a, b) => b.season.localeCompare(a.season));
+  const recent = rows(p.last_games)
+    .flatMap((r) => {
+      const start = str(r.start);
+      if (
+        r.league_id !== 1 ||
+        !/T.*(?:Z|[+-]\d\d:\d\d)$/.test(start) ||
+        !Number.isFinite(Date.parse(start))
+      )
+        return [];
+      const day = japan(new Date(start)).slice(0, 10);
+      return [
+        {
+          ...line(r),
+          day,
+          opponent: knownTeam(r.opponent),
+          result: r.result === "W" || r.result === "L" ? r.result : "",
+          dnp: !!r.dnp,
+        },
+      ];
+    })
+    .sort((a, b) => b.day.localeCompare(a.day));
+  return {
+    id: playerId,
+    name: str(p.name).trim(),
+    team: knownTeam(p.team),
+    jersey: typeof p.jersey === "number" ? String(p.jersey) : str(p.jersey),
+    position: str(p.position),
+    age,
+    height: num(p.height_cm),
+    weight: num(p.weight_kg),
+    seasons,
+    recent,
+  };
 }

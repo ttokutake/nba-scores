@@ -67,7 +67,7 @@ export default {
         "Content-Type": `${file[0]}; charset=utf-8`,
         "Referrer-Policy": "no-referrer",
         "Content-Security-Policy":
-          "default-src 'self'; img-src 'self' https://sportapi.ai/api/basketball/teams/; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+          "default-src 'self'; connect-src 'self' https://www.wikidata.org/w/api.php https://commons.wikimedia.org/w/api.php; img-src 'self' https://thumb.wikimedia.org/wikipedia/commons/thumb/ https://upload.wikimedia.org/wikipedia/commons/thumb/ https://sportapi.ai/api/basketball/teams/; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
       },
     });
   },

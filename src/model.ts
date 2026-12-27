@@ -117,3 +117,37 @@ export const normalizedName = (name: string) =>
     .trim()
     .replace(/\s+/g, " ")
     .toLowerCase();
+
+type Line = {
+  min: number | null;
+  pts: number | null;
+  ast: number | null;
+  reb: number | null;
+  stl: number | null;
+  blk: number | null;
+};
+export type Profile = {
+  id: number;
+  name: string;
+  team: Code | null;
+  jersey: string;
+  position: string;
+  age: number | null;
+  height: number | null;
+  weight: number | null;
+  seasons: (Line & {
+    season: string;
+    stage: string;
+    team: Code | null;
+    games: number | null;
+    fg: number | null;
+    three: number | null;
+    ft: number | null;
+  })[];
+  recent: (Line & {
+    day: string;
+    opponent: Code | null;
+    result: string;
+    dnp: boolean;
+  })[];
+};

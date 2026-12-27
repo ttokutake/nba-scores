@@ -9,6 +9,7 @@ import {
   completeBox,
   games,
   players,
+  profile,
   roster,
   standings,
   teamIds,
@@ -43,6 +44,17 @@ function route(path: string, eligible: Map<number, Fixture>) {
       ttl: date === today ? 900 : 1800,
       date,
       extra: date !== today,
+    };
+  }
+  const player = path.match(/^\/api\/players\/([1-9]\d{0,9})$/)?.[1];
+  if (player) {
+    const playerId = Number(player);
+    return {
+      path: `players/${player}`,
+      parse: (data: unknown) => profile(data, playerId),
+      playerId,
+      ttl: 3600,
+      extra: true,
     };
   }
   const match = path.match(
@@ -130,6 +142,8 @@ export class Gateway {
   private cache = new Map<string, { expires: number; result: Result }>();
   // Only validated NBA fixtures can authorize a player lookup. Never store the feed on disk.
   private eligible = new Map<number, Fixture>();
+  // Only IDs observed in a verified box score or team roster. No names on disk.
+  private eligiblePlayers = new Map<number, number>();
   private lock = Promise.resolve();
   private twoWay?: TwoWay;
   constructor(
@@ -243,6 +257,23 @@ export class Gateway {
           };
       }
     }
+    if (target.game) {
+      const rows =
+        "members" in body
+          ? body.members
+          : "home" in body
+            ? [...body.home, ...body.away]
+            : [];
+      for (const player of rows) {
+        if (!player.id) continue;
+        this.eligiblePlayers.delete(player.id);
+        this.eligiblePlayers.set(player.id, Date.now() + 86400_000);
+        if (this.eligiblePlayers.size > 1200)
+          this.eligiblePlayers.delete(
+            this.eligiblePlayers.keys().next().value ?? 0,
+          );
+      }
+    }
     let limit = target.ttl;
     if (target.fixture && "home" in body)
       limit = playerTtl(target.fixture, body, raw);
@@ -279,7 +310,8 @@ export class Gateway {
       expires ? (Date.parse(expires) - Date.now()) / 1000 : limit,
     );
     if (ttl > 0 && !/no-store|no-cache|private/i.test(policy)) {
-      if (target.game) result.reuseUntil = Date.now() + ttl * 1000;
+      if (target.game || target.playerId)
+        result.reuseUntil = Date.now() + ttl * 1000;
       this.remember(target.cacheKey ?? target.path, result, ttl);
     }
     return result;
@@ -300,6 +332,11 @@ export class Gateway {
     const target = !url.search && route(url.pathname, this.eligible);
     if (!target) return reply(error(404, "route"));
     if (!key) return reply(error(503, "unconfigured"));
+    if (
+      target.playerId &&
+      (this.eligiblePlayers.get(target.playerId) ?? 0) <= Date.now()
+    )
+      return reply(error(404, "player"));
     const id = target.game;
     if (id && !validDay(this.eligible.get(id)?.date ?? ""))
       return reply(error(404, "game"));
