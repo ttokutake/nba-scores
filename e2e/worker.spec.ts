@@ -106,6 +106,8 @@ function fixture(path: string, rosterChanged: boolean) {
                 fga: i === 1 ? 0 : 22,
                 tpm: i === 1 ? 1 : 0,
                 tpa: i === 1 ? 1 : 3,
+                ftm: i === 1 ? 0 : 5,
+                fta: i === 1 ? 0 : 6,
                 tov: i === 1 ? 0 : 2,
                 oreb: 1,
                 dreb: 3,
@@ -241,8 +243,8 @@ function fixture(path: string, rosterChanged: boolean) {
   return null;
 }
 
-async function checkAlignment(rows: Locator, first: number) {
-  for (const column of [first, first + 1, first + 2]) {
+async function checkAlignment(rows: Locator, first: number, last = first + 2) {
+  for (let column = first; column <= last; column++) {
     const spreads = await rows
       .locator(`td:nth-child(${column})`)
       .evaluateAll((cells) => {
@@ -269,7 +271,7 @@ async function checkAlignment(rows: Locator, first: number) {
           (xs) => Math.max(...xs) - Math.min(...xs),
         );
       });
-    expect(spreads).toHaveLength(column === first + 2 ? 1 : 2);
+    expect(spreads).toHaveLength(column === last ? 1 : 2);
     expect(Math.max(...spreads)).toBeLessThan(1);
   }
 }
@@ -1121,6 +1123,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "REB",
         "FG%",
         "3P%",
+        "FT%",
         "AST/TO",
         "ORB",
         "DRB",
@@ -1132,7 +1135,6 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "区分",
         "GP",
         ...columns,
-        "FT%",
       ]);
       await expect(recent.locator("thead th")).toHaveText(["対戦", ...columns]);
       const splits = seasons.locator("tbody tr");
@@ -1152,12 +1154,12 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "4.5",
         "54.1%",
         "38.7%",
+        "90.0%",
         "3.9",
         "0.0",
         "4.5",
         "0.0",
         "1.2",
-        "90.0%",
       ]);
       await expect(splits.last().locator("td")).toHaveText([
         "PO",
@@ -1168,12 +1170,12 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "4.5",
         "100.0%",
         "–",
+        "90.0%",
         "–",
         "0.0",
         "4.5",
         "0.0",
         "1.2",
-        "90.0%",
       ]);
       const lines = recent.locator("tbody tr");
       await expect(lines.first().locator("th")).toContainText("12/26");
@@ -1185,6 +1187,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "4",
         "12/22 | 55%",
         "0/3 | 0%",
+        "5/6 | 83%",
         "10/2 | 5.0",
         "1",
         "3",
@@ -1194,14 +1197,16 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(lines.nth(1).locator(".ratio")).toHaveText([
         "0/0 | 0%",
         "1/1 | 100%",
+        "0/0 | 0%",
         "0/0 | –",
       ]);
-      await expect(lines.nth(2).locator("td")).toHaveText(Array(11).fill("-"));
+      await expect(lines.nth(2).locator("td")).toHaveText(Array(12).fill("-"));
       await expect(lines.nth(3).locator("td")).toHaveText([
         "37",
         "0",
         "10",
         "4",
+        "–",
         "–",
         "–",
         "10/– | –",
@@ -1210,7 +1215,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "0",
         "2",
       ]);
-      await checkAlignment(lines, 6);
+      await checkAlignment(lines, 6, 9);
       await expect(modal).toContainText("#00");
       await expect(modal).toContainText("191cm");
       const bio = modal.locator(".bio");

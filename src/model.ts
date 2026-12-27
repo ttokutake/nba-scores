@@ -145,6 +145,8 @@ export type Profile = {
     ft: number | null;
   })[];
   recent: (GameLine & {
+    ftm: number | null;
+    fta: number | null;
     day: string;
     opponent: Code | null;
     result: string;

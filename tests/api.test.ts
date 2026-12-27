@@ -682,6 +682,8 @@ test("profiles keep stage and team splits, percentages and AST/TO from the same 
             fga: 0,
             tpm: 0,
             tpa: 0,
+            ftm: 0,
+            fta: 3,
             ast: 2,
             reb: 7,
           },
@@ -714,6 +716,10 @@ test("profiles keep stage and team splits, percentages and AST/TO from the same 
     [53.7, 0, null, 0, 3.1],
   );
   const [played, out] = data.recent;
+  assert.deepEqual(
+    [played.ftm, played.fta, out.ftm, out.fta],
+    [0, 3, null, null],
+  );
   assert.deepEqual(
     [
       played.day,

@@ -371,6 +371,8 @@ export function profile(raw: unknown, playerId: number): Profile {
       return [
         {
           ...gameLine(r),
+          ftm: num(r.ftm),
+          fta: num(r.fta),
           day,
           opponent: knownTeam(r.opponent),
           result: r.result === "W" || r.result === "L" ? r.result : "",
