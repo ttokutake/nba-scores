@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { indexRoster, TwoWay, type TwoWayStore } from "../server/two-way.ts";
 
@@ -41,28 +40,19 @@ function mock(initial?: Parameters<TwoWayStore["put"]>[1]) {
           headers: { "Retry-After": "7200" },
         });
       if (
-        url ===
-        "https://api.github.com/repos/sportsdataverse/sportsdataverse-data/releases/tags/nba_stats_rosters"
-      )
-        return Response.json({
-          assets: [
-            {
-              name: "rosters_2027.csv",
-              size: Buffer.byteLength(config.csv),
-              digest: config.corrupt
-                ? "bad"
-                : `sha256:${createHash("sha256").update(config.csv).digest("hex")}`,
-              updated_at: new Date(config.updated).toISOString(),
-            },
-          ],
-        });
-      if (
         url !==
         "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nba_stats_rosters/rosters_2027.csv"
       )
         throw Error("unexpected request");
       return new Response(config.csv, {
-        headers: { "Cache-Control": config.policy },
+        headers: {
+          "Cache-Control": config.policy,
+          "Last-Modified": new Date(config.updated).toUTCString(),
+          "Content-Length": String(
+            Buffer.byteLength(config.csv) + Number(config.corrupt),
+          ),
+          "Content-Disposition": "attachment; filename=rosters_2027.csv",
+        },
       });
     });
   return { config, start, saved: () => JSON.stringify(entry) };
@@ -86,13 +76,13 @@ test("one daily index across callers and restarts, downgrades and changes", asyn
     (await restored.forRoster({ data: [p] }, "WSH", 34))?.()?.ids,
     [401],
   );
-  assert.equal(config.calls, 2);
+  assert.equal(config.calls, 1);
   vi.setSystemTime(now + 24 * hour);
   assert.equal(labels?.(), undefined);
   config.csv = csv.replace(",1,2027", ",0,2027");
   config.updated = Date.now();
   await source.refresh();
-  assert.equal(config.calls, 4);
+  assert.equal(config.calls, 2);
   assert.equal(labels?.(), undefined);
 });
 test("missing names, homonyms, trade or another NBA team never match", async () => {
@@ -167,11 +157,11 @@ test("legacy failure reservations recover and fresh snapshots still survive rest
   const { start, config } = mock({ next: now + 23 * hour });
   const source = start();
   await Promise.all([source.refresh(), source.refresh()]);
-  assert.equal(config.calls, 2);
+  assert.equal(config.calls, 1);
   vi.setSystemTime(now + 20 * hour);
   const restored = start();
   await restored.refresh();
-  assert.equal(config.calls, 2);
+  assert.equal(config.calls, 1);
   assert.equal(restored.status(), "ready");
   assert.deepEqual(
     (await restored.forRoster({ data: [p] }, "WSH", 34))?.()?.ids,
@@ -192,7 +182,7 @@ test("a temporary failure recovers on demand with the cached roster and no dupli
   config.fail = false;
   vi.setSystemTime(now + hour);
   await Promise.all([source.refresh(), source.refresh()]);
-  assert.equal(config.calls, 3);
+  assert.equal(config.calls, 2);
   assert.deepEqual(labels?.()?.ids, [401]);
 });
 test("honor rate limit and final CSV cache policy, back off after consecutive failures", async () => {
@@ -200,7 +190,7 @@ test("honor rate limit and final CSV cache policy, back off after consecutive fa
   config.limited = true;
   const source = start();
   await source.refresh();
-  assert.equal(source.status(), "release-429");
+  assert.equal(source.status(), "csv-429");
   vi.setSystemTime(now + hour);
   await start().refresh();
   assert.equal(config.calls, 1);
@@ -216,11 +206,33 @@ test("honor rate limit and final CSV cache policy, back off after consecutive fa
   );
   vi.setSystemTime(now + 8 * hour - 1);
   await start().refresh();
-  assert.equal(config.calls, 3);
+  assert.equal(config.calls, 2);
   vi.setSystemTime(now + 8 * hour);
   config.policy = "";
   const restored = start();
   await restored.refresh();
   assert.equal(restored.status(), "ready");
-  assert.equal(config.calls, 5);
+  assert.equal(config.calls, 3);
+});
+
+test("recover from the old REST 403, limit redirects to the public asset host", async () => {
+  const { config, start } = mock({ next: now + hour, issue: "release-403" });
+  const current = start();
+  await current.refresh();
+  assert.equal(current.status(), "ready");
+  assert.equal(config.calls, 1);
+  let calls = 0;
+  const blocked = new TwoWay(
+    { get: async () => undefined, put: async () => {} },
+    async () => {
+      calls++;
+      return new Response(null, {
+        status: 302,
+        headers: { location: "https://other.invalid/file.csv" },
+      });
+    },
+  );
+  await blocked.refresh();
+  assert.equal(blocked.status(), "redirect");
+  assert.equal(calls, 1);
 });

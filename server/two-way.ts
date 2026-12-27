@@ -49,18 +49,14 @@ class SourceFailure extends Error {
     this.retryAt = retryAt;
   }
 }
-function checkResponse(
-  response: Response,
-  stage: "release" | "csv",
-  now: number,
-) {
+function checkResponse(response: Response, now: number) {
   if (response.ok) return;
   const wait = response.headers.get("Retry-After") ?? "";
   const retryAt = /^\d+$/.test(wait)
     ? now + Number(wait) * 1000
     : Date.parse(wait);
   throw new SourceFailure(
-    `${stage}-${response.status}`,
+    `csv-${response.status}`,
     Number.isFinite(retryAt) ? retryAt : 0,
   );
 }
@@ -139,34 +135,36 @@ async function download(fetcher: typeof fetch, now: number): Promise<Snapshot> {
     signal: AbortSignal.timeout(8000),
     headers: { "User-Agent": "nba-scores-roster" },
   };
-  const meta = await fetcher(
-    `https://api.github.com/repos/${source}/tags/${tag}`,
-    { ...options, redirect: "manual" },
+  // The public release asset supplies its own timestamp. No GitHub REST quota.
+  const request = { ...options, redirect: "manual" as const };
+  let response = await fetcher(
+    `https://github.com/${source}/download/${tag}/${file}`,
+    request,
   );
-  checkResponse(meta, "release", now);
-  const release = await meta.json();
-  if (!Array.isArray(release?.assets)) throw new SourceFailure("metadata");
-  const [asset, ...extra] = release.assets.filter(
-    (a: { name: string }) => a.name === file,
-  );
-  const updated = Date.parse(asset?.updated_at);
+  if (response.status === 302) {
+    const location = new URL(response.headers.get("location") ?? "about:blank");
+    if (
+      location.origin !== "https://release-assets.githubusercontent.com" ||
+      location.username ||
+      location.password
+    )
+      throw new SourceFailure("redirect");
+    response = await fetcher(location.href, request);
+  }
+  checkResponse(response, now);
+  const updated = Date.parse(response.headers.get("Last-Modified") ?? "");
+  const size = Number(response.headers.get("Content-Length"));
+  const disposition = response.headers.get("Content-Disposition");
   if (
-    !asset ||
-    extra.length ||
-    typeof asset.updated_at !== "string" ||
     !Number.isFinite(updated) ||
     updated > now ||
-    !Number.isSafeInteger(asset.size) ||
-    asset.size > 180000 ||
-    asset.size <= 0
+    !Number.isSafeInteger(size) ||
+    size <= 0 ||
+    size > 180000 ||
+    disposition !== `attachment; filename=${file}`
   )
     throw new SourceFailure("asset");
   if (now - updated >= 36 * hours) throw new SourceFailure("stale");
-  const response = await fetcher(
-    `https://github.com/${source}/download/${tag}/${file}`,
-    options,
-  );
-  checkResponse(response, "csv", now);
   if (
     /no-store|no-cache|private/i.test(
       response.headers.get("cache-control") ?? "",
@@ -174,11 +172,7 @@ async function download(fetcher: typeof fetch, now: number): Promise<Snapshot> {
   )
     throw new SourceFailure("cache-policy");
   const bytes = new Uint8Array(await response.arrayBuffer());
-  if (
-    bytes.length !== asset.size ||
-    `sha256:${await digest(bytes)}` !== asset.digest
-  )
-    throw new SourceFailure("digest");
+  if (bytes.length !== size) throw new SourceFailure("size");
   try {
     const keys = await indexRoster(
       new TextDecoder("utf-8", { fatal: true }).decode(bytes),
@@ -229,7 +223,12 @@ export class TwoWay {
     const now = Date.now();
     const old = await this.store.get(storageKey);
     // A legacy reservation with no snapshot or issue could hide a failure for 24 h.
-    if (old && old.next > now && (old.snapshot || old.issue)) {
+    if (
+      old &&
+      old.next > now &&
+      (old.snapshot || old.issue) &&
+      old.issue !== "release-403"
+    ) {
       this.entry = old;
       return;
     }

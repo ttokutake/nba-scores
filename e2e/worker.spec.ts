@@ -200,23 +200,23 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       if (!releaseAvailable) return new Reply(null, { status: 503 });
       if (
         req.url ===
-        "https://api.github.com/repos/sportsdataverse/sportsdataverse-data/releases/tags/nba_stats_rosters"
-      )
-        return Reply.json({
-          assets: [
-            {
-              name: `rosters_${season}.csv`,
-              updated_at: now.toISOString(),
-              size: Buffer.byteLength(csv),
-              digest: `sha256:${createHash("sha256").update(csv).digest("hex")}`,
-            },
-          ],
-        });
-      if (
-        req.url ===
         `https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nba_stats_rosters/rosters_${season}.csv`
       )
-        return new Reply(csv);
+        return new Reply(null, {
+          status: 302,
+          headers: {
+            location: "https://release-assets.githubusercontent.com/mock",
+            "Cache-Control": "no-cache",
+          },
+        });
+      if (req.url === "https://release-assets.githubusercontent.com/mock")
+        return new Reply(csv, {
+          headers: {
+            "Last-Modified": now.toUTCString(),
+            "Content-Length": String(Buffer.byteLength(csv)),
+            "Content-Disposition": `attachment; filename=rosters_${season}.csv`,
+          },
+        });
       return new Reply(null, { status: 403 });
     }
     calls.push(req.url);
@@ -344,7 +344,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       const r = await current.dispatchFetch(url.href);
       if (url.pathname.endsWith("/roster/home") && r.ok) {
         expect(r.headers.get("x-two-way-status")).toBe(
-          releaseAvailable ? "matched" : "release-503",
+          releaseAvailable ? "matched" : "csv-503",
         );
       }
       let body = await r.text();
