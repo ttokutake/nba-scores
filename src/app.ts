@@ -1,4 +1,4 @@
-import { portrait } from "./commons.ts";
+import { portrait, wikiPlayer } from "./commons.ts";
 import { nameDigest } from "./identity.ts";
 import {
   codes,
@@ -314,7 +314,18 @@ function showProfile(button: HTMLButtonElement, recheck = false) {
       content.innerHTML = profileContent(p);
       const recent = content.querySelector<HTMLElement>(".recent");
       if (recent) sizeRatios(recent, p.recent);
-      portrait(p.name, AbortSignal.any([signal, AbortSignal.timeout(8000)]))
+      const lookup = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
+      wikiPlayer(p.name, lookup, p.birthDate)
+        .then((info) => {
+          if (!info || lookup.aborted) return;
+          const { draft, file } = info;
+          if (draft) {
+            const line = document.createElement("p");
+            line.innerHTML = `<small>ドラフト</small>${draft.year}年 ${draft.round}巡目 全体${draft.pick}位（${draft.team}指名）<small><a href="https://en.wikipedia.org/w/index.php?oldid=${draft.revision}" target="_blank" rel="noreferrer">英語版Wikipedia寄稿者</a>より加工 · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" aria-label="ドラフトデータの CC BY-SA 4.0">CC BY-SA 4.0</a></small>`;
+            content.querySelector(".bio > div")?.append(line);
+          }
+          if (file) return portrait(file, lookup);
+        })
         .then((photo) => {
           if (!photo || signal.aborted) return;
           const img = new Image();

@@ -1,3 +1,4 @@
+import { draftPick, qualifiedArticle } from "./draft.ts";
 import { normalizedName } from "./model.ts";
 
 // Query only the selected player's public English article. Never search by keywords.
@@ -41,7 +42,11 @@ async function query(
 }
 type Claim = {
   rank: string;
-  mainsnak: { datavalue?: { value?: { id?: string } | string } };
+  mainsnak: {
+    datavalue?: {
+      value?: { id?: string; time?: string; precision?: number } | string;
+    };
+  };
 };
 type Entity = {
   claims: Record<string, Claim[]>;
@@ -51,15 +56,13 @@ const simplify = (s: string) =>
   normalizedName(s)
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
-export function portraitFile(name: string, entities: Record<string, Entity>) {
-  const candidates = Object.values(entities).filter((item) => {
-    const title = item.sitelinks?.enwiki?.title;
-    if (
-      !title ||
-      normalizedName(title.replace(/ \(basketball\)$/, "")) !==
-        normalizedName(name)
-    )
-      return false;
+export function playerInfo(
+  name: string,
+  entities: Record<string, Entity>,
+  birthDate?: string | null,
+) {
+  const qualified = qualifiedArticle(name, birthDate);
+  const candidates = Object.entries(entities).filter(([, item]) => {
     const has = (key: string, id: string) =>
       item.claims?.[key]?.some((c) => {
         const value = c.mainsnak.datavalue?.value;
@@ -79,10 +82,50 @@ export function portraitFile(name: string, entities: Record<string, Entity>) {
       )
     );
   });
-  if (candidates.length !== 1) return;
+  // Preserve the existing photo lookup. Only draft matching uses a birth-qualified title.
+  const original = candidates.filter(([, item]) => {
+    const title = item.sitelinks?.enwiki?.title;
+    return (
+      title &&
+      normalizedName(title.replace(/ \(basketball\)$/, "")) ===
+        normalizedName(name)
+    );
+  });
+  const file =
+    original.length === 1
+      ? portraitFile(name, original[0][1].claims.P18)
+      : undefined;
+  const matches = qualified
+    ? candidates.filter(
+        ([id, item]) =>
+          id === qualified.id &&
+          item.sitelinks?.enwiki?.title === qualified.title,
+      )
+    : original;
+  if (matches.length !== 1)
+    return file ? { file, draft: undefined } : undefined;
+  const [id, { claims }] = matches[0];
+  const dates = (claims.P569 ?? []).flatMap((c) => {
+    const value = c.mainsnak.datavalue?.value;
+    return c.rank !== "deprecated" &&
+      typeof value === "object" &&
+      value?.precision === 11 &&
+      value.time
+      ? [value.time.slice(1, 11)]
+      : [];
+  });
+  const draft =
+    claims.P3647.filter((c) => c.rank !== "deprecated").length === 1 &&
+    (!qualified || dates.length === 1) &&
+    (!birthDate || dates.every((date) => date === birthDate))
+      ? draftPick(id)
+      : undefined;
+  return { file, draft };
+}
+function portraitFile(name: string, images?: Claim[]) {
   const key = simplify(name);
   if (!key.includes(" ")) return;
-  const files = (candidates[0].claims.P18 ?? [])
+  const files = (images ?? [])
     .filter((c) => c.rank !== "deprecated")
     .sort(
       (a, b) => Number(b.rank === "preferred") - Number(a.rank === "preferred"),
@@ -139,22 +182,33 @@ export function credit(file: string, info: Info) {
       encodeURIComponent(file.replaceAll(" ", "_")),
   };
 }
-export async function portrait(name: string, signal: AbortSignal) {
+export async function wikiPlayer(
+  name: string,
+  signal: AbortSignal,
+  birthDate: string | null,
+) {
   if (!name || /[|<>\p{Cc}]/u.test(name)) return;
   const data = await query(
     wiki,
     {
       action: "wbgetentities",
       sites: "enwiki",
-      titles: `${name}|${name} (basketball)`,
+      titles: [
+        name,
+        `${name} (basketball)`,
+        qualifiedArticle(name, birthDate)?.title,
+      ]
+        .filter(Boolean)
+        .join("|"),
       props: "claims|sitelinks",
       sitefilter: "enwiki",
     },
     signal,
   );
   if (!data?.entities) return;
-  const file = portraitFile(name, data.entities);
-  if (!file) return;
+  return playerInfo(name, data.entities, birthDate);
+}
+export async function portrait(file: string, signal: AbortSignal) {
   const result = await query(
     commons,
     {
