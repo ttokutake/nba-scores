@@ -45,6 +45,54 @@ function fixture(path: string) {
       })),
     };
   }
+  if (path === "players/100")
+    return {
+      success: true,
+      data: { id: 100, name: "New Alexander-Washington" },
+    };
+  if (path === "players/1" || path === "players/3")
+    return {
+      success: true,
+      data: {
+        id: path === "players/1" ? 1 : 3,
+        name: path === "players/1" ? "Sample Player" : "Sample B",
+        team: { id: 31 },
+        jersey: "00",
+        position: "PG",
+        height_cm: 191,
+        weight_kg: 88,
+        birth_date: "1999-01-01",
+        seasons: ["2026-27", "2025-26"].map((season) => ({
+          season,
+          stage: "regular",
+          team: { id: 31 },
+          league: { slug: "nba" },
+          games: 34,
+          minutes: 29.3,
+          pts: 17.2,
+          ast: 8.1,
+          reb: 4.5,
+          stl: 1.2,
+          blk: 0,
+          fg_pct: 54.1,
+          tp_pct: 38.7,
+          ft_pct: 90,
+        })),
+        last_games: Array.from({ length: 8 }, (_, i) => ({
+          start: `2026-12-${25 - i}T18:30:00Z`,
+          opponent: { id: 12 },
+          league_id: 1,
+          result: "W",
+          dnp: i === 2 ? "Out" : null,
+          minutes: 37,
+          pts: 0,
+          ast: 10,
+          reb: 4,
+          stl: 2,
+          blk: 0,
+        })),
+      },
+    };
   if (path === "teams/31/roster")
     return {
       success: true,
@@ -331,6 +379,76 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         const headers = route.request().headers();
         expect(headers.referer).toBeUndefined();
         expect(headers["x-api-key"]).toBeUndefined();
+        if (page.viewportSize()?.width === 390) return route.abort();
+        return route.fulfill({
+          contentType: "image/png",
+          body: Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+            "base64",
+          ),
+        });
+      }
+      if (
+        url.origin === "https://www.wikidata.org" ||
+        url.origin === "https://commons.wikimedia.org"
+      ) {
+        const headers = {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Headers": "Api-User-Agent",
+        };
+        if (route.request().method() === "OPTIONS")
+          return route.fulfill({ status: 204, headers });
+        const file = "Sample Player 2025.jpg";
+        const claim = (value: unknown) => [
+          { rank: "normal", mainsnak: { datavalue: { value } } },
+        ];
+        if (url.origin === "https://www.wikidata.org") {
+          if (!url.searchParams.get("titles")?.startsWith("Sample Player|"))
+            return route.abort();
+          return route.fulfill({
+            headers,
+            json: {
+              entities: {
+                Q1: {
+                  sitelinks: { enwiki: { title: "Sample Player" } },
+                  claims: {
+                    P31: claim({ id: "Q5" }),
+                    P106: claim({ id: "Q3665646" }),
+                    P3647: claim("123"),
+                    P18: claim(file),
+                  },
+                },
+              },
+            },
+          });
+        }
+        return route.fulfill({
+          headers,
+          json: {
+            query: {
+              pages: [
+                {
+                  title: `File:${file}`,
+                  imageinfo: [
+                    {
+                      thumburl: `https://thumb.wikimedia.org/wikipedia/commons/thumb/1/12/Sample_Player_2025.jpg/250px-Sample_Player_2025.jpg?w=${page.viewportSize()?.width}`,
+                      extmetadata: {
+                        Artist: { value: "Example" },
+                        LicenseShortName: { value: "CC BY-SA 4.0" },
+                        LicenseUrl: {
+                          value:
+                            "https://creativecommons.org/licenses/by-sa/4.0/",
+                        },
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        });
+      }
+      if (url.origin === "https://thumb.wikimedia.org") {
         if (page.viewportSize()?.width === 390) return route.abort();
         return route.fulfill({
           contentType: "image/png",
@@ -913,8 +1031,8 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         await marked.evaluateAll((cells) =>
           cells.every(
             (c) =>
-              getComputedStyle(c, "::before").content === '"2W"' &&
-              c.scrollWidth <= c.clientWidth,
+              getComputedStyle(c.querySelector("button") ?? c, "::before")
+                .content === '"2W"' && c.scrollWidth <= c.clientWidth,
           ),
         ),
       ).toBe(true);
@@ -939,6 +1057,72 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     }
     expect(external).toHaveLength(2);
     expect(calls).toEqual([...detailCalls, `${upstream}teams/12/roster`]);
+    const modal = page.getByRole("dialog");
+    for (const width of [320, 390, 768]) {
+      await page.setViewportSize({ width, height: 700 });
+      const open = page.locator('[data-player="1"]');
+      const failed =
+        width === 390
+          ? page.waitForEvent("requestfailed", {
+              predicate: (req) =>
+                new URL(req.url()).hostname === "thumb.wikimedia.org",
+              timeout: 5000,
+            })
+          : undefined;
+      await open.tap();
+      await failed;
+      await expect(modal).toHaveAccessibleName("Sample Player");
+      await expect(modal.locator("article")).toHaveCount(2);
+      await expect(modal).toContainText("#00");
+      await expect(modal).toContainText("191cm");
+      await expect(modal.locator(".recent tbody tr")).toHaveCount(8);
+      await expect(modal.locator(".recent")).toContainText("欠場");
+      if (width !== 390)
+        await expect(modal.locator("figcaption")).toContainText("CC BY-SA 4.0");
+      else await expect(modal.locator("img")).toHaveCount(0);
+      expect(
+        await modal.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      await page.goBack();
+      await expect(modal).toHaveCount(0);
+      const added = page.locator('[data-player="100"]');
+      await added.focus();
+      const table = page.locator("#stats");
+      await table.evaluate((el) => {
+        el.scrollLeft = el.scrollWidth;
+      });
+      const pos = () => table.evaluate((el) => [window.scrollY, el.scrollLeft]);
+      const before = await pos();
+      await added.press("Enter");
+      await expect(modal).toContainText("成績は未配信です");
+      await expect(modal).toHaveAccessibleName("New Alexander-Washington");
+      expect(
+        await modal.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect(modal).toHaveCount(0);
+      await expect(added).toBeFocused();
+      expect(await pos()).toEqual(before);
+      await page.locator('[data-side="away"]').tap();
+      await page.locator('[data-player="3"]').tap();
+      await expect(modal).toContainText("シーズン成績");
+      await page.goBack();
+      await expect(modal).toHaveCount(0);
+      await expect(page.locator('[data-side="away"]')).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await page.locator('[data-side="home"]').tap();
+    }
+    await page.locator('[data-player="2"]').tap();
+    await expect(modal.getByRole("alert")).toContainText(
+      "データを取得できませんでした",
+    );
+    await modal.getByRole("button", { name: "閉じる" }).tap();
+    await expect(modal).toHaveCount(0);
+    expect(
+      calls.filter((url) => url.startsWith(`${upstream}players/`)),
+    ).toEqual([1, 100, 3, 2].map((n) => `${upstream}players/${n}`));
     expect(errors).toEqual([]);
     writeFileSync("bundle/tested.sha256", `${digest}\n`);
     console.log("workerd SHA-256", digest);

@@ -1,0 +1,121 @@
+.player-name {
+  text-align: left;
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: #b3c3de;
+  text-underline-offset: 3px;
+  min-height: 40px;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.player-name:hover {
+  color: var(--blue);
+}
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+.profile {
+  color: inherit;
+  background: white;
+  width: min(100% - 16px, 510px);
+  max-width: none;
+  max-height: 90dvh;
+  border-radius: 16px;
+  border: none;
+  padding: 0;
+  overscroll-behavior: contain;
+}
+.profile::backdrop {
+  background: #11254770;
+}
+.profile header {
+  position: sticky;
+  top: 0;
+  background: white;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 6px 5px 14px;
+}
+.profile h1 {
+  font-size: 19px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.profile header button {
+  flex: none;
+  width: 44px;
+  font: 26px system-ui;
+  color: var(--blue);
+}
+.profile-content {
+  padding: 14px 10px 18px;
+}
+.bio {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.bio b {
+  font-size: 15px;
+  color: var(--blue);
+}
+.bio p {
+  text-align: left;
+  margin: 4px 0 0;
+}
+.bio figure {
+  margin: 0;
+  flex: none;
+  width: 108px;
+}
+.bio img {
+  display: block;
+  width: 100%;
+  max-height: 126px;
+  object-fit: contain;
+}
+.bio figcaption {
+  font-size: 10px;
+  line-height: 1.4;
+  margin-top: 4px;
+  color: var(--muted);
+}
+.bio a {
+  text-decoration: underline;
+}
+.profile h2 {
+  margin: 18px 0 10px;
+}
+.profile h3 {
+  font-size: 13px;
+  margin: 12px 0 7px;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.profile small {
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 12px;
+}
+.profile h2 small {
+  display: inline;
+}
+.profile article small {
+  margin: 5px 2px 0;
+  display: block;
+}
+.profile th,
+.profile td {
+  font-size: clamp(11px, 3.5vw, 14px);
+  padding: 8px 0;
+}
+.players tbody th:has(.player-name) {
+  padding-block: 1px;
+}
+.profile .recent th:first-child {
+  width: 19%;
+}

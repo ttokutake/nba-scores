@@ -1,3 +1,4 @@
+import { portrait } from "./commons.ts";
 import {
   codes,
   dateRange,
@@ -6,6 +7,7 @@ import {
   normalizedName,
   type Player,
   type Players,
+  type Profile,
   type RosterPlayer,
   type Row,
   type Side,
@@ -136,6 +138,155 @@ function sizeRatios(stats: HTMLElement, players: Player[]) {
     }
   }
 }
+function playerName(p: Pick<Player, "id" | "name">) {
+  const name = esc(p.name);
+  return p.id && p.id <= 9999999999 && p.name.trim()
+    ? `<button class="player-name" data-player="${p.id}" aria-haspopup="dialog">${name}</button>`
+    : name || "–";
+}
+function profileContent(p: Profile) {
+  const basic = [
+    p.team ? teams[p.team] : "",
+    p.jersey ? `#${p.jersey}` : "",
+    p.position,
+  ]
+    .filter(Boolean)
+    .map(esc)
+    .join(" · ");
+  const bio = [
+    p.height ? `${p.height}cm` : "",
+    p.weight ? `${p.weight}kg` : "",
+    p.age ? `${p.age}歳` : "",
+  ]
+    .filter(Boolean)
+    .join(" / ");
+  const stages: Record<string, string> = {
+    regular: "レギュラー",
+    playoffs: "プレーオフ",
+    preseason: "プレシーズン",
+  };
+  const columns =
+    "<th>MIN</th><th>PTS</th><th>AST</th><th>REB</th><th>STL</th><th>BLK</th>";
+  const cells = (
+    r: Profile["recent"][number] | Profile["seasons"][number],
+    avg = false,
+  ) =>
+    [r.min, r.pts, r.ast, r.reb, r.stl, r.blk]
+      .map((n) => `<td>${avg && n !== null ? n.toFixed(1) : stat(n)}</td>`)
+      .join("");
+  const seasons = p.seasons
+    .map((r) => {
+      const title = [
+        r.season,
+        r.team,
+        Object.hasOwn(stages, r.stage) ? stages[r.stage] : r.stage,
+        r.games !== null ? `${r.games}試合` : "",
+      ]
+        .filter(Boolean)
+        .map((s) => esc(String(s)))
+        .join(" · ");
+      const shooting = [
+        ["FG", r.fg],
+        ["3P", r.three],
+        ["FT", r.ft],
+      ]
+        .map(([k, n]) => (typeof n === "number" ? `${k} ${n.toFixed(1)}%` : ""))
+        .filter(Boolean)
+        .join("　");
+      return `<article><h3>${title}</h3><table aria-label="${title} 1試合平均"><thead><tr>${columns}</tr></thead><tbody><tr>${cells(r, true)}</tr></tbody></table>${shooting ? `<small>${shooting}</small>` : ""}</article>`;
+    })
+    .join("");
+  const recent = p.recent
+    .map(
+      (r) =>
+        `<tr><th><time datetime="${r.day}">${r.day.slice(5).replace("-", "/")}</time><br>${r.opponent ?? "–"} ${r.result}</th>${r.dnp ? '<td colspan="6">欠場</td>' : cells(r)}</tr>`,
+    )
+    .join("");
+  return `<div class="bio"><div>${basic ? `<b>${basic}</b>` : ""}${bio ? `<p>${bio}</p>` : ""}</div></div>
+ ${seasons ? `<h2>シーズン成績 <small>1試合平均</small></h2>${seasons}` : ""}
+ ${recent ? `<h2>直近の試合</h2><table class="recent"><thead><tr><th>対戦</th>${columns}</tr></thead><tbody>${recent}</tbody></table>` : ""}
+ ${!seasons && !recent ? "<p>成績は未配信です。</p>" : ""}`;
+}
+const dialog = document.createElement("dialog");
+dialog.className = "profile";
+dialog.setAttribute("aria-labelledby", "player-heading");
+document.body.append(dialog);
+let profileRequest: AbortController | undefined;
+function hideProfile() {
+  profileRequest?.abort();
+  dialog.close();
+  dialog.replaceChildren();
+}
+function showProfile(button: HTMLButtonElement) {
+  const id = button.dataset.player;
+  const name = button.textContent?.trim();
+  if (!name || !id) return;
+  profileRequest?.abort();
+  profileRequest = new AbortController();
+  const { signal } = profileRequest;
+  dialog.innerHTML = `<header><h1 id="player-heading"></h1><button aria-label="閉じる">×</button></header><div class="profile-content" aria-live="polite"><p role="status">読み込み中…</p></div>`;
+  element("#player-heading").textContent = name;
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+  const content = element(".profile-content");
+  function unavailable(code: string) {
+    if (signal.aborted) return;
+    content.innerHTML =
+      code === "player"
+        ? "<p>選手情報の取得には試合の再読み込みが必要です。</p>"
+        : notice(code, false);
+    content
+      .querySelector("button")
+      ?.addEventListener("click", () => showProfile(button), { once: true });
+  }
+  read(`players/${id}`, signal)
+    .then((response) => {
+      if (signal.aborted) return;
+      if (!response.ok) return unavailable(response.error);
+      const p: Profile = response.data;
+      if (
+        p.id !== Number(id) ||
+        normalizedName(p.name) !== normalizedName(name)
+      )
+        return unavailable("player");
+      content.innerHTML = profileContent(p);
+      portrait(p.name, AbortSignal.any([signal, AbortSignal.timeout(8000)]))
+        .then((photo) => {
+          if (!photo || signal.aborted) return;
+          const img = new Image();
+          img.referrerPolicy = "no-referrer";
+          img.alt = p.name;
+          img.onload = () => {
+            if (signal.aborted) return;
+            const figure = document.createElement("figure");
+            figure.innerHTML = `<figcaption><a rel="noreferrer" target="_blank" href="${esc(photo.source)}">Wikimedia Commons</a> · ${esc(photo.author)} · <a rel="noreferrer" target="_blank" href="${esc(photo.terms)}">${esc(photo.license)}</a></figcaption>`;
+            figure.prepend(img);
+            content.querySelector(".bio")?.prepend(figure);
+          };
+          img.src = photo.url;
+        })
+        .catch(() => {});
+    })
+    .catch(() => unavailable("network"));
+}
+dialog.addEventListener("cancel", (e) => {
+  e.preventDefault();
+  history.back();
+});
+dialog.addEventListener("click", (e) => {
+  if ((e.target as Element).closest("header button")) history.back();
+});
+window.addEventListener("popstate", () => {
+  if (dialog.open) hideProfile();
+  const id = history.state?.profile;
+  if (typeof id === "string" && /^\d+$/.test(id)) {
+    const button = app.querySelector<HTMLButtonElement>(
+      `[data-player="${id}"]`,
+    );
+    if (button) showProfile(button);
+  }
+});
+
 function playerTable(box: Players) {
   const rows = box[side]
     .map((p) => {
@@ -166,7 +317,7 @@ function playerTable(box: Players) {
       const cells = values
         .map((v) => `<td>${p.dnp ? "-" : (v ?? "–")}</td>`)
         .join("");
-      return `<tr><th scope="row" aria-label="${name}（${status}）" class="${!p.dnp && p.starter ? "starter" : ""}">${name}</th>
+      return `<tr><th scope="row" aria-label="${name}（${status}）" class="${!p.dnp && p.starter ? "starter" : ""}">${playerName(p)}</th>
         ${cells}</tr>`;
     })
     .join("");
@@ -267,7 +418,7 @@ async function rosterRows(
     const html = extra
       .map((p) => {
         const name = esc(p.name);
-        return `<tr class="roster"><th scope="row" aria-label="${name}（現ロスター・試合記録なし）">${name}</th>${"<td>-</td>".repeat(12)}</tr>`;
+        return `<tr class="roster"><th scope="row" aria-label="${name}（現ロスター・試合記録なし）">${playerName(p)}</th>${"<td>-</td>".repeat(12)}</tr>`;
       })
       .join("");
     return { html, members, added: extra, twoWay: response.data.twoWay };
@@ -484,6 +635,11 @@ app.addEventListener(
 app.addEventListener("click", (event) => {
   const button = (event.target as HTMLElement).closest("button");
   if (!button) return;
+  if (button.dataset.player) {
+    history.pushState({ profile: button.dataset.player }, "");
+    showProfile(button);
+    return;
+  }
   if (button.dataset.day) choose(button.dataset.day);
   if (button.hasAttribute("data-reload")) render(true);
   if (button.dataset.conf) {

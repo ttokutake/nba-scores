@@ -448,7 +448,8 @@ tbody :is(td, th) {
 .players tbody th.starter {
   font-weight: 700;
 }
-.two-way::before {
+.two-way .player-name::before,
+.two-way:not(:has(.player-name))::before {
   content: "2W";
   display: inline-block;
   margin-right: 4px;
