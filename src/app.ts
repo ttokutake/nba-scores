@@ -126,7 +126,7 @@ function sizeRatios(stats: HTMLElement, players: Player[]) {
       const spacing = result === "–" ? 1.8 : 2.7;
       stats.style.setProperty(
         "--at-width",
-        fraction ? `calc(${count}ch + ${spacing}em)` : "var(--stat-width)",
+        `max(52px, ${count}ch + ${spacing}em)`,
       );
     } else {
       stats.style.setProperty(`--${key}-sample`, `"${"0".repeat(digits)}%"`);
@@ -169,9 +169,9 @@ function playerTable(box: Players) {
     })
     .join("");
   return rows
-    ? `<table class="players" aria-label="選手成績"><colgroup><col span="6"><col class="fg"><col class="three"><col class="at"><col span="4"></colgroup><thead><tr><th>選手</th><th aria-label="ポジション">P</th><th>MIN</th><th>PTS</th><th>AST</th><th>REB</th>
+    ? `<table class="players" aria-label="選手成績"><colgroup><col span="6"><col class="fg"><col class="three"><col class="at"><col span="4"></colgroup><thead><tr><th>選手</th><th aria-label="POS ポジション">POS</th><th>MIN</th><th>PTS</th><th>AST</th><th>REB</th>
       <th aria-label="FG% 成功数／試投数と成功率">FG%</th><th aria-label="3P% 成功数／試投数と成功率">3P%</th>
-      <th aria-label="A/T アシスト数／ターンオーバー数と比率">A/T</th><th aria-label="OR オフェンスリバウンド">OR</th><th aria-label="DR ディフェンスリバウンド">DR</th><th aria-label="BLK ブロック">BLK</th><th aria-label="STL スティール">STL</th></tr></thead><tbody>${rows}</tbody></table>`
+      <th aria-label="AST/TO アシスト数／ターンオーバー数と比率">AST/TO</th><th aria-label="ORB オフェンスリバウンド">ORB</th><th aria-label="DRB ディフェンスリバウンド">DRB</th><th aria-label="BLK ブロック">BLK</th><th aria-label="STL スティール">STL</th></tr></thead><tbody>${rows}</tbody></table>`
     : "<p>選手成績は未配信です。</p>";
 }
 function standings(t: Table) {
