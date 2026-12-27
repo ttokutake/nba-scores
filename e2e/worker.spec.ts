@@ -271,7 +271,7 @@ async function checkAlignment(rows: Locator, first: number, last = first + 2) {
           (xs) => Math.max(...xs) - Math.min(...xs),
         );
       });
-    expect(spreads).toHaveLength(column === last ? 1 : 2);
+    expect(spreads).toHaveLength(column === first + 2 ? 1 : 2);
     expect(Math.max(...spreads)).toBeLessThan(1);
   }
 }
@@ -1136,7 +1136,17 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "GP",
         ...columns,
       ]);
-      await expect(recent.locator("thead th")).toHaveText(["対戦", ...columns]);
+      await expect(recent.locator("thead th")).toHaveText([
+        "対戦",
+        "MIN",
+        "PTS",
+        "AST",
+        "REB",
+        "FG%",
+        "3P%",
+        "BLK",
+        "STL",
+      ]);
       const splits = seasons.locator("tbody tr");
       await expect(splits).toHaveCount(3);
       await expect(
@@ -1187,20 +1197,14 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "4",
         "12/22 | 55%",
         "0/3 | 0%",
-        "5/6 | 83%",
-        "10/2 | 5.0",
-        "1",
-        "3",
         "0",
         "2",
       ]);
       await expect(lines.nth(1).locator(".ratio")).toHaveText([
         "0/0 | 0%",
         "1/1 | 100%",
-        "0/0 | 0%",
-        "0/0 | –",
       ]);
-      await expect(lines.nth(2).locator("td")).toHaveText(Array(12).fill("-"));
+      await expect(lines.nth(2).locator("td")).toHaveText(Array(8).fill("-"));
       await expect(lines.nth(3).locator("td")).toHaveText([
         "37",
         "0",
@@ -1208,14 +1212,10 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "4",
         "–",
         "–",
-        "–",
-        "10/– | –",
-        "–",
-        "–",
         "0",
         "2",
       ]);
-      await checkAlignment(lines, 6, 9);
+      await checkAlignment(lines, 6, 7);
       await expect(modal).toContainText("#00");
       await expect(modal).toContainText("191cm");
       const bio = modal.locator(".bio");
@@ -1224,7 +1224,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       );
       await expect(bio).toContainText(/（[0-9]+歳）/);
       await expect(bio).toContainText("出生地Sample City & District <X>");
-      await expect(bio).toContainText("出身国（SportAPI表記）USA");
+      await expect(bio).toContainText("出身国USA");
       await expect(bio).toContainText("2018年 1巡目 全体11位（CHA指名）");
       await expect(
         bio.getByRole("link", { name: "英語版Wikipedia寄稿者" }),

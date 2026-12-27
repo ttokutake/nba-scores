@@ -383,7 +383,6 @@ tbody :is(td, th) {
     var(--stat-width) +
     var(--fg-width) +
     var(--three-width) +
-    var(--ft-width, 0px) +
     var(--at-width)
   );
 }
