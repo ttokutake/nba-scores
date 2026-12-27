@@ -463,7 +463,7 @@ tbody :is(td, th) {
   vertical-align: 1px;
 }
 .contracts {
-  margin-bottom: 8px;
+  margin-top: 8px;
   font-size: 11px;
   line-height: 1.7;
 }
