@@ -65,7 +65,9 @@ export type Table = {
   east: Row[];
   west: Row[];
 };
+export type RosterPlayer = { id: number; name: string };
 export type Player = {
+  id: number | null;
   name: string;
   position: string | null;
   starter: boolean | null;

@@ -114,7 +114,7 @@ test("player data only includes visible fields", () => {
       data: {
         home: [
           {
-            player: { name: "A", position: "G", private: "hidden" },
+            player: { id: 123, name: "A", position: "G", private: "hidden" },
             starter: true,
             pts: 0,
             minutes: 6,
@@ -133,6 +133,7 @@ test("player data only includes visible fields", () => {
     1,
   );
   assert.deepEqual(box.home[0], {
+    id: 123,
     name: "A",
     position: "G",
     starter: true,
@@ -424,4 +425,84 @@ test("the upstream cache policy takes priority over local TTLs", async () => {
     await read();
     assert.equal(calls, directive.startsWith("max-age=90") ? 2 : 3);
   }
+});
+
+test("rosters require eligible games and share one team cache across games and sides", async () => {
+  const home = request("/api/games/1/roster/home");
+  const away = request("/api/games/2/roster/away");
+  let calls = 0;
+  const gateway = memoryGateway(async (url) => {
+    if (String(url).includes("/date/"))
+      return Response.json({
+        ...base,
+        data: [
+          { ...fixtures[0], status: "FT" },
+          { ...fixtures[1], away: fixtures[0].home, status: "FT" },
+          fixtures[2],
+        ],
+      });
+    calls++;
+    assert.equal(
+      String(url),
+      "https://sportapi.ai/api/basketball/teams/1/roster",
+    );
+    return Response.json({
+      success: true,
+      team: { id: 1 },
+      data: [
+        { id: 1, team_id: 1, name: "A", private: "hidden" },
+        { id: 1, team_id: 1, name: "A" },
+        { id: 2, team_id: 30, name: "B" },
+        { id: 0, team_id: 1, name: "C" },
+      ],
+    });
+  });
+  assert.equal((await gateway.handle(home, "key")).status, 404);
+  await gateway.handle(request(), "key");
+  for (const path of [
+    "/api/games/3/roster/home",
+    "/api/games/1/roster/12",
+    "/api/teams/1/roster",
+    "/api/games/1/roster/home?team=1",
+  ])
+    assert.equal((await gateway.handle(request(path), "key")).status, 404);
+  const responses = await Promise.all(
+    [home, away].map((req) => gateway.handle(req, "key")),
+  );
+  for (const response of responses)
+    assert.deepEqual((await response.json()).data, {
+      members: [{ id: 1, name: "A" }],
+    });
+  vi.setSystemTime(Date.now() + 86399000);
+  await gateway.handle(away, "key");
+  assert.equal(calls, 1);
+  vi.setSystemTime(Date.now() + 1000);
+  await gateway.handle(home, "key");
+  assert.equal(calls, 2);
+});
+
+test("roster requests honor no-store and share the secondary budget with a lower ceiling", async () => {
+  let budget: Budget | undefined;
+  const gateway = new Gateway(
+    {
+      get: async () => budget,
+      put: async (_, b) => {
+        budget = b;
+      },
+    },
+    async (url) =>
+      String(url).includes("/date/")
+        ? Response.json({ ...base, data: [{ ...fixtures[0], status: "FT" }] })
+        : Response.json(
+            { success: true, team: { id: 1 }, data: [] },
+            { headers: { "Cache-Control": "no-store" } },
+          ),
+  );
+  await gateway.handle(request(), "key");
+  const home = request("/api/games/1/roster/home");
+  for (let i = 0; i < 30; i++)
+    assert.equal((await gateway.handle(home, "key")).status, 200);
+  assert.equal((await gateway.handle(home, "key")).status, 429);
+  assert.equal(budget?.extra, 30);
+  assert.equal(budget?.month, 31);
 });

@@ -5,6 +5,7 @@ import {
   japan,
   type Player,
   type Players,
+  type RosterPlayer,
   type Row,
   type Table,
   type Team,
@@ -22,10 +23,13 @@ function list(v: unknown): unknown[] {
 const str = (v: unknown) => (typeof v === "string" ? v.slice(0, 100) : "");
 const num = (v: unknown) =>
   typeof v === "number" && Number.isFinite(v) ? v : null;
+function optionalId(v: unknown) {
+  return typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : null;
+}
 function id(v: unknown) {
-  if (typeof v !== "number" || !Number.isSafeInteger(v) || v <= 0)
-    throw Error("id");
-  return v;
+  const value = optionalId(v);
+  if (!value) throw Error("id");
+  return value;
 }
 function teamCode(v: unknown) {
   const raw = str(obj(v).abbreviation);
@@ -44,7 +48,7 @@ function teamCode(v: unknown) {
   return code;
 }
 // SportAPI NBA IDs, keyed by the normalized abbreviations used by the app.
-const logoIds: Record<Code, number> = {
+export const teamIds: Record<Code, number> = {
   ATL: 19,
   BKN: 7,
   BOS: 30,
@@ -77,8 +81,8 @@ const logoIds: Record<Code, number> = {
   WSH: 34,
 };
 function teamLogo(code: Code, providerId: unknown) {
-  return providerId === logoIds[code]
-    ? `https://sportapi.ai/api/basketball/teams/${logoIds[code]}/logo`
+  return providerId === teamIds[code]
+    ? `https://sportapi.ai/api/basketball/teams/${teamIds[code]}/logo`
     : null;
 }
 function team(v: unknown, played: boolean): Team {
@@ -180,6 +184,18 @@ export function standings(raw: unknown): Table {
   }
   return result;
 }
+export function roster(raw: unknown, team: number) {
+  const r = payload(raw);
+  if (obj(r.team).id !== team) throw Error("team");
+  const members = new Map<number, RosterPlayer>();
+  for (const p of list(r.data).map(obj)) {
+    const name = str(p.name).trim();
+    const memberId = optionalId(p.id);
+    if (p.team_id === team && memberId && name)
+      members.set(memberId, { id: memberId, name });
+  }
+  return { members: [...members.values()] };
+}
 export function players(raw: unknown, game: number): Players {
   const r = payload(raw);
   const match = obj(r.game);
@@ -193,6 +209,7 @@ export function players(raw: unknown, game: number): Players {
     list(v)
       .map(obj)
       .map((p) => ({
+        id: optionalId(obj(p.player).id),
         name: str(obj(p.player).name),
         position: str(obj(p.player).position).trim() || null,
         starter: typeof p.starter === "boolean" ? p.starter : null,

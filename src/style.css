@@ -204,6 +204,7 @@ p {
 .game {
   margin-bottom: 10px;
 }
+
 .team {
   text-wrap: balance;
   display: flex;
@@ -224,6 +225,15 @@ li b {
 }
 .team:last-child {
   flex-direction: row-reverse;
+}
+.game .team {
+  gap: 0;
+}
+.game .team:first-child {
+  padding-left: 4px;
+}
+.game .team:last-child {
+  padding-right: 4px;
 }
 .team > span {
   flex: 1;
@@ -431,6 +441,12 @@ tbody :is(td, th) {
 .players tbody th:first-child {
   background: white;
   font-weight: 400;
+}
+.players tbody .roster th:first-child {
+  color: var(--muted);
+}
+.players .roster small {
+  font-size: 10px;
 }
 .players tbody th.starter {
   font-weight: 700;

@@ -1,7 +1,8 @@
 import { dateRange, japan, validDay } from "../src/model.ts";
-import { games, players, standings } from "./adapter.ts";
+import { games, players, roster, standings, teamIds } from "./adapter.ts";
 
-function route(path: string) {
+type Fixture = { date: string; home: number; away: number };
+function route(path: string, eligible: Map<number, Fixture>) {
   if (path === "/api/standings")
     return { path: "standings/nba", parse: standings, ttl: 3600, extra: false };
   const date = path.match(/^\/api\/games\/(20\d\d-\d\d-\d\d)$/)?.[1];
@@ -13,6 +14,23 @@ function route(path: string) {
       ttl: date === today ? 900 : 1800,
       date,
       extra: date !== today,
+    };
+  }
+  const match = path.match(
+    /^\/api\/games\/([1-9]\d{0,9})\/roster\/(home|away)$/,
+  );
+  if (match) {
+    const game = Number(match[1]);
+    const fixture = eligible.get(game);
+    if (!fixture) return;
+    const team = match[2] === "home" ? fixture.home : fixture.away;
+    return {
+      path: `teams/${team}/roster`,
+      parse: (data: unknown) => roster(data, team),
+      ttl: 86400,
+      game,
+      extra: true,
+      roster: true,
     };
   }
   const game = path.match(/^\/api\/games\/([1-9]\d{0,9})\/players$/)?.[1];
@@ -31,10 +49,12 @@ export type Budget = {
   month: number;
   until: number;
   extra?: number;
+  rosters?: number;
 };
 const dailyLimit = 950,
   monthlyLimit = 6800,
-  extraLimit = 80;
+  extraLimit = 80,
+  rosterLimit = 30;
 type Storage = {
   get: (key: string) => Promise<Budget | undefined>;
   put: (key: string, b: Budget) => Promise<void>;
@@ -61,13 +81,13 @@ export class Gateway {
   private pending = new Map<string, Promise<Result>>();
   private cache = new Map<string, { expires: number; result: Result }>();
   // Only validated NBA fixtures can authorize a player lookup. Never store the feed on disk.
-  private eligible = new Map<number, string>();
+  private eligible = new Map<number, Fixture>();
   private lock = Promise.resolve();
   constructor(storage: Storage, upstream: typeof fetch = fetch) {
     this.storage = storage;
     this.upstream = upstream.bind(globalThis);
   }
-  private update(extra: boolean, pause = 0) {
+  private update(target: NonNullable<ReturnType<typeof route>>, pause = 0) {
     const task = this.lock.then(async () => {
       const clock = new Date();
       const now = clock.getTime();
@@ -76,6 +96,7 @@ export class Gateway {
       const budget = {
         date,
         day: old?.date === date ? old.day : 0,
+        rosters: old?.date === date ? (old.rosters ?? 0) : 0,
         extra: old?.date === date ? (old.extra ?? 0) : 0,
         month: old?.date.slice(0, 7) === date.slice(0, 7) ? old.month : 0,
         until: old?.until ?? 0,
@@ -97,13 +118,15 @@ export class Gateway {
         if (
           budget.month >= monthlyLimit ||
           budget.day >= Math.min(dailyLimit, allowance) ||
-          (extra && budget.extra >= extraLimit)
+          (target.extra && budget.extra >= extraLimit) ||
+          (target.roster && budget.rosters >= rosterLimit)
         ) {
           const reset =
             budget.month >= monthlyLimit ? nextMonth : start + 86400000;
           return Math.ceil((reset - now) / 1000);
         }
-        if (extra) budget.extra++;
+        if (target.extra) budget.extra++;
+        if (target.roster) budget.rosters++;
         budget.day++;
         budget.month++;
       }
@@ -120,7 +143,7 @@ export class Gateway {
     target: NonNullable<ReturnType<typeof route>>,
     key: string,
   ): Promise<Result> {
-    const retry = await this.update(target.extra);
+    const retry = await this.update(target);
     if (retry) return error(429, "limit", retry);
     const response = await this.upstream(
       `https://sportapi.ai/api/basketball/${target.path}`,
@@ -135,7 +158,7 @@ export class Gateway {
         1,
         Math.ceil(Number(response.headers.get("Retry-After")) || 60),
       );
-      await this.update(target.extra, seconds);
+      await this.update(target, seconds);
       return error(429, "limit", seconds);
     }
     if (!response.ok)
@@ -143,11 +166,17 @@ export class Gateway {
     const body = target.parse(await response.json());
     if (target.date && Array.isArray(body)) {
       const { min, max } = dateRange();
-      for (const [id, day] of this.eligible) {
+      for (const [id, { date: day }] of this.eligible) {
         if (day === target.date || day < min || day > max)
           this.eligible.delete(id);
       }
-      for (const g of body) if (g.box) this.eligible.set(g.id, target.date);
+      for (const g of body)
+        if (g.box)
+          this.eligible.set(g.id, {
+            date: target.date,
+            home: teamIds[g.home.code],
+            away: teamIds[g.away.code],
+          });
     }
     const result = { status: 200, body: { data: body, fetchedAt: japan() } };
     const policy = response.headers.get("Cache-Control") ?? "";
@@ -173,11 +202,11 @@ export class Gateway {
   async handle(req: Request, key?: string) {
     const url = new URL(req.url);
     if (req.method !== "GET") return reply(error(405, "method"));
-    const target = !url.search && route(url.pathname);
+    const target = !url.search && route(url.pathname, this.eligible);
     if (!target) return reply(error(404, "route"));
     if (!key) return reply(error(503, "unconfigured"));
     const id = target.game;
-    if (id && !validDay(this.eligible.get(id) ?? ""))
+    if (id && !validDay(this.eligible.get(id)?.date ?? ""))
       return reply(error(404, "game"));
     const hit = this.cache.get(target.path);
     if (hit && hit.expires > Date.now()) return reply(hit.result);

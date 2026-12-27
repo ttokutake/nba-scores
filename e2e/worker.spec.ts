@@ -45,9 +45,23 @@ function fixture(path: string) {
       })),
     };
   }
+  if (path === "teams/31/roster")
+    return {
+      success: true,
+      team: { id: 31 },
+      data: [
+        { id: 1, name: "Already recorded", team_id: 31 },
+        { id: 3, name: "Now traded", team_id: 31 },
+        { id: 100, name: "New Alexander-Washington", team_id: 31 },
+      ],
+    };
   if (path === "games/2/players") {
     const starters = Array.from({ length: 5 }, (_, i) => ({
-      player: { name: `Christopher Alexander-Washington ${i}`, position: "C" },
+      player: {
+        id: i + 10,
+        name: `Christopher Alexander-Washington ${i}`,
+        position: "C",
+      },
       starter: true,
     }));
     return {
@@ -56,7 +70,7 @@ function fixture(path: string) {
       data: {
         home: [
           {
-            player: { name: "Sample Player", position: "F" },
+            player: { id: 1, name: "Sample Player", position: "F" },
             starter: true,
             pts: 0,
             minutes: 5,
@@ -73,7 +87,7 @@ function fixture(path: string) {
             stl: 0,
           },
           {
-            player: { name: "Alexandros Antetokounmpo" },
+            player: { id: 2, name: "Alexandros Antetokounmpo" },
             minutes: 40,
             fgm: 12,
             fga: 22,
@@ -96,13 +110,16 @@ function fixture(path: string) {
         ],
         away: [
           {
-            player: { name: "Sample B", position: "G" },
+            player: { id: 3, name: "Sample B", position: "G" },
             starter: false,
             dnp: "Out",
           },
-          ...starters,
+          ...starters.map(({ player, ...rest }, i) => ({
+            ...rest,
+            player: { ...player, id: i + 20 },
+          })),
           {
-            player: { name: "Bench Player" },
+            player: { id: 4, name: "Bench Player" },
             starter: false,
             ast: 12,
             tov: 1,
@@ -384,6 +401,16 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         await fits();
       };
       await checkLogos();
+      const insets = await main.locator(".game .logo").evaluateAll((imgs) =>
+        imgs.map((img, i) => {
+          const card = img.closest(".game")?.getBoundingClientRect();
+          const rect = img.getBoundingClientRect();
+          return (
+            card && (i === 0 ? rect.left - card.left : card.right - rect.right)
+          );
+        }),
+      );
+      expect(insets).toEqual(width === 390 ? [10] : [10, 10]);
       const scheduleSize = await main
         .locator(".logo")
         .first()
@@ -477,6 +504,14 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
           ),
         ).toBe(true);
       };
+      const added = stats.getByRole("rowheader", {
+        name: "New Alexander-Washington（現ロスター・試合記録なし）",
+      });
+      await expect(added).toHaveCSS("color", "rgb(82, 98, 123)");
+      await expect(stats.locator("tbody tr")).toHaveCount(7);
+      await expect(stats.locator("tbody tr:last-child td")).toHaveText(
+        Array(12).fill("-"),
+      );
       await checkNames("Alexandros Antetokounmpo（先発不明）");
       await expect(
         stats.getByRole("rowheader", { name: "Sample Player（先発）" }),
@@ -661,6 +696,8 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
           .evaluate((c) => c.getBoundingClientRect().width),
       ).toBeLessThan(fgWidth);
       expect(await checkAt()).toBeGreaterThan(homeAt);
+      await expect(added).toHaveCount(0);
+      await expect(page.getByRole("alert")).toHaveCount(0);
       await checkNames("Sample B（欠場）");
       await expect(
         stats.getByRole("rowheader", { name: "Bench Player（先発以外）" }),
@@ -736,6 +773,10 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       expect(response.status).toBe(status);
       expect(await response.json()).toEqual({ error: code });
     }
+    expect(calls.filter((url) => url.endsWith("/roster"))).toEqual([
+      `${upstream}teams/31/roster`,
+      `${upstream}teams/12/roster`,
+    ]);
     expect(calls.filter((url) => url.endsWith("/2/players"))).toHaveLength(1);
     expect(calls.some((url) => url.endsWith(datePath(6)))).toBe(false);
     await page.getByRole("link", { name: "日程・結果" }).tap();
