@@ -23,7 +23,7 @@ const teamIds = [
   19, 30, 7, 14, 27, 26, 21, 28, 9, 17, 1, 10, 2, 25, 34, 24, 11, 16, 18, 33, 5,
   20, 12, 3, 15, 6, 31, 32, 22, 29,
 ];
-function fixture(path: string) {
+function fixture(path: string, rosterChanged: boolean) {
   if (path === "standings/nba") {
     return {
       success: true,
@@ -101,7 +101,11 @@ function fixture(path: string) {
         { id: 1, name: "Sample Player", team_id: 31 },
         { id: 3, name: "Now traded", team_id: 31 },
         { id: 100, name: "New Alexander-Washington", team_id: 31 },
-        { id: 103, name: "Alex Smith", team_id: 31 },
+        {
+          id: 103,
+          name: rosterChanged ? "Different Player" : "Alex Smith",
+          team_id: 31,
+        },
         { id: 102, name: "Éric Green", team_id: 31 },
         { id: 101, name: "alex smith", team_id: 31 },
       ],
@@ -241,6 +245,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
   ].join("\n");
   const external: string[] = [];
   let releaseAvailable = false;
+  let rosterChanged = false;
   const outboundService = async (req: Request) => {
     if (!req.url.startsWith(upstream)) {
       expect(req.headers.has("X-Api-Key")).toBe(false);
@@ -281,7 +286,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         status: 429,
         headers: { "Retry-After": "3600" },
       });
-    const data = fixture(path);
+    const data = fixture(path, rosterChanged);
     return data
       ? Reply.json({ ...data, internal: "sensitive" })
       : new Reply("sensitive", { status: 500 });
@@ -1123,6 +1128,56 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     expect(
       calls.filter((url) => url.startsWith(`${upstream}players/`)),
     ).toEqual([1, 100, 3, 2].map((n) => `${upstream}players/${n}`));
+
+    // Keep the game and its tab cache open while the shared object restarts.
+    await page.reload();
+    await expect(roster).toBeVisible();
+    for (const [team, id, source, expected] of [
+      ["away", 3, "games/2/players", "シーズン成績"],
+      ["home", 100, "teams/31/roster", "成績は未配信です"],
+      ["home", 103, "teams/31/roster", "選手を確認できません"],
+    ] as const) {
+      await page.setViewportSize({
+        width: team === "away" ? 320 : 390,
+        height: 420,
+      });
+      const tab = page.locator(`[data-side="${team}"]`);
+      await tab.tap();
+      const player = page.locator(`[data-player="${id}"]`);
+      await player.focus();
+      await player.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      const stats = page.locator("#stats");
+      await stats.evaluate((el) => {
+        el.scrollLeft = el.scrollWidth;
+      });
+      const position = () => stats.evaluate((el) => [scrollY, el.scrollLeft]);
+      const before = await position();
+      expect(before[0]).toBeGreaterThan(0);
+      expect(before[1]).toBeGreaterThan(0);
+      rosterChanged = id === 103;
+      await empty.setOptions(options(true));
+      calls.length = 0;
+      const response = page.waitForResponse((r) =>
+        r.url().endsWith(`/players/${id}`),
+      );
+      await player.tap();
+      const denied = await response;
+      expect(denied.status()).toBe(404);
+      expect(await denied.json()).toEqual({ error: "player" });
+      expect(calls).toEqual([]);
+      const retry = modal.getByRole("button", { name: "再確認して開く" });
+      await expect(retry).toBeVisible();
+      await retry.tap();
+      await expect(modal).toContainText(expected);
+      const paths = [datePath(0), source];
+      if (!rosterChanged) paths.push(`players/${id}`);
+      expect(calls).toEqual(paths.map((path) => upstream + path));
+      await page.goBack();
+      await expect(modal).toHaveCount(0);
+      await expect(tab).toHaveAttribute("aria-pressed", "true");
+      await expect(player).toBeFocused();
+      expect(await position()).toEqual(before);
+    }
     expect(errors).toEqual([]);
     writeFileSync("bundle/tested.sha256", `${digest}\n`);
     console.log("workerd SHA-256", digest);
