@@ -445,9 +445,6 @@ tbody :is(td, th) {
 .players tbody .roster th:first-child {
   color: var(--muted);
 }
-.players .roster small {
-  font-size: 10px;
-}
 .players tbody th.starter {
   font-weight: 700;
 }

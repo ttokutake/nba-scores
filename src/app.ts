@@ -242,6 +242,7 @@ async function load<T>(
   }
 }
 
+const rosterNames = new Intl.Collator("en", { sensitivity: "base" });
 async function rosterRows(
   game: number,
   team: Side,
@@ -254,9 +255,10 @@ async function rosterRows(
     const members: RosterPlayer[] = response.data.members;
     return members
       .filter((p) => !recorded.has(p.id))
+      .sort((a, b) => rosterNames.compare(a.name, b.name) || a.id - b.id)
       .map((p) => {
         const name = esc(p.name);
-        return `<tr class="roster"><th scope="row" aria-label="${name}（現ロスター・試合記録なし）">${name}<small>現ロスター</small></th>${"<td>-</td>".repeat(12)}</tr>`;
+        return `<tr class="roster"><th scope="row" aria-label="${name}（現ロスター・試合記録なし）">${name}</th>${"<td>-</td>".repeat(12)}</tr>`;
       })
       .join("");
   } catch {
