@@ -109,3 +109,11 @@ export function validDay(day: string) {
     shift(day, 0) === day
   );
 }
+
+export const normalizedName = (name: string) =>
+  name
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();

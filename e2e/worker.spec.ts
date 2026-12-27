@@ -50,7 +50,7 @@ function fixture(path: string) {
       success: true,
       team: { id: 31 },
       data: [
-        { id: 1, name: "Already recorded", team_id: 31 },
+        { id: 1, name: "Sample Player", team_id: 31 },
         { id: 3, name: "Now traded", team_id: 31 },
         { id: 100, name: "New Alexander-Washington", team_id: 31 },
         { id: 103, name: "Alex Smith", team_id: 31 },
@@ -179,7 +179,46 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
   const bundle = { type: "ESModule", path: "index.js", contents };
   const calls: string[] = [];
   const errors: string[] = [];
+  const now = new Date();
+  const season = now.getUTCFullYear() + Number(now.getUTCMonth() >= 9);
+  const csv = [
+    "team_id,league_id,season,player_id,player,supplemental_status",
+    ...Array.from(
+      { length: 30 },
+      (_, i) =>
+        `${1610612737 + i},00,${season},${i + 1},Sample Player,${i === 20 ? 1 : 0}`,
+    ),
+    `1610612757,00,${season},50,New Alexander-Washington,1`,
+    `1610612757,00,${season},51,Alex Smith,1`,
+  ].join("\n");
+  const external: string[] = [];
+  let releaseAvailable = false;
   const outboundService = async (req: Request) => {
+    if (!req.url.startsWith(upstream)) {
+      expect(req.headers.has("X-Api-Key")).toBe(false);
+      external.push(req.url);
+      if (!releaseAvailable) return new Reply(null, { status: 503 });
+      if (
+        req.url ===
+        "https://api.github.com/repos/sportsdataverse/sportsdataverse-data/releases/tags/nba_stats_rosters"
+      )
+        return Reply.json({
+          assets: [
+            {
+              name: `rosters_${season}.csv`,
+              updated_at: now.toISOString(),
+              size: Buffer.byteLength(csv),
+              digest: `sha256:${createHash("sha256").update(csv).digest("hex")}`,
+            },
+          ],
+        });
+      if (
+        req.url ===
+        `https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nba_stats_rosters/rosters_${season}.csv`
+      )
+        return new Reply(csv);
+      return new Reply(null, { status: 403 });
+    }
     calls.push(req.url);
     if (
       !req.url.startsWith(upstream) ||
@@ -838,6 +877,63 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     await page.getByRole("link", { name: "日程・結果" }).tap();
     await page.getByLabel("日付を選択").fill(shift(date, 1));
     await expect(page.getByRole("alert")).toContainText("利用上限");
+    // Failed releases never block box scores or retry on every cold start.
+    expect(external).toHaveLength(1);
+    external.length = 0;
+    releaseAvailable = true;
+    await empty.setOptions(options(true));
+    current = empty;
+    calls.length = 0;
+    await page.clock.setFixedTime(now);
+    for (const width of [320, 390, 768]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(origin);
+      await expect(page.locator(".game")).toBeVisible();
+      await expect.poll(() => external.length).toBe(2);
+      await page.locator(".game").tap();
+      const marked = page.locator(".two-way");
+      await expect(marked).toHaveText([
+        "Sample Player",
+        "New Alexander-Washington",
+      ]);
+      await expect(marked.first()).toHaveCSS("font-weight", "700");
+      await expect(marked.last()).toHaveCSS("color", "rgb(82, 98, 123)");
+      await expect(marked.first()).toHaveAccessibleName(
+        /現在の2-way契約、Sample Player（先発）/,
+      );
+      await expect(marked.last()).toHaveAccessibleName(
+        /現ロスター・試合記録なし/,
+      );
+      expect(
+        await marked.evaluateAll((cells) =>
+          cells.every(
+            (c) =>
+              getComputedStyle(c, "::before").content === '"2W"' &&
+              c.scrollWidth <= c.clientWidth,
+          ),
+        ),
+      ).toBe(true);
+      await expect(page.locator(".contracts")).toContainText(
+        "試合当時とは限りません",
+      );
+      await expect(page.locator(".contracts a")).toHaveText([
+        "SportsDataverse",
+        "CC BY 4.0",
+      ]);
+      await fits();
+      const table = page.locator("#stats");
+      await table.evaluate((el) => {
+        el.scrollLeft = el.scrollWidth;
+      });
+      await expect(marked.first()).toBeInViewport();
+      await page.locator('[data-side="away"]').tap();
+      await expect(marked).toHaveCount(0);
+      await expect(page.locator(".contracts")).toHaveCount(0);
+      await page.locator('[data-side="home"]').tap();
+      await expect(marked).toHaveCount(2);
+    }
+    expect(external).toHaveLength(2);
+    expect(calls).toEqual([...detailCalls, `${upstream}teams/12/roster`]);
     expect(errors).toEqual([]);
     writeFileSync("bundle/tested.sha256", `${digest}\n`);
     console.log("workerd SHA-256", digest);

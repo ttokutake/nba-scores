@@ -1,4 +1,10 @@
-import { dateRange, japan, type Players, validDay } from "../src/model.ts";
+import {
+  codes,
+  dateRange,
+  japan,
+  type Players,
+  validDay,
+} from "../src/model.ts";
 import {
   completeBox,
   games,
@@ -7,6 +13,7 @@ import {
   standings,
   teamIds,
 } from "./adapter.ts";
+import type { TwoWay } from "./two-way.ts";
 
 type Fixture = {
   date: string;
@@ -52,7 +59,7 @@ function route(path: string, eligible: Map<number, Fixture>) {
       ttl: 86400,
       game,
       extra: true,
-      roster: true,
+      roster: team,
     };
   }
   const game = path.match(/^\/api\/games\/([1-9]\d{0,9})\/players$/)?.[1];
@@ -112,7 +119,7 @@ export function reply(result: Result) {
   return Response.json(result.body, { status: result.status, headers });
 }
 
-// One Durable Object for all visitors to this Worker. Store only quota metadata across restarts.
+// One Durable Object for all visitors. Never persist SportAPI payloads.
 export class Gateway {
   private storage: Storage;
   private upstream: typeof fetch;
@@ -121,7 +128,13 @@ export class Gateway {
   // Only validated NBA fixtures can authorize a player lookup. Never store the feed on disk.
   private eligible = new Map<number, Fixture>();
   private lock = Promise.resolve();
-  constructor(storage: Storage, upstream: typeof fetch = fetch) {
+  private twoWay?: TwoWay;
+  constructor(
+    storage: Storage,
+    upstream: typeof fetch = fetch,
+    twoWay?: TwoWay,
+  ) {
+    this.twoWay = twoWay;
     this.storage = storage;
     this.upstream = upstream.bind(globalThis);
   }
@@ -204,6 +217,21 @@ export class Gateway {
     const raw: unknown = await response.json();
     const body = target.parse(raw);
     let data: unknown = body;
+    if (this.twoWay && target.roster && "members" in body) {
+      const code = codes.find((c) => teamIds[c] === target.roster);
+      if (code) {
+        const labels = await this.twoWay
+          .forRoster(raw, code, target.roster)
+          .catch(() => undefined);
+        if (labels)
+          data = {
+            ...body,
+            get twoWay() {
+              return labels();
+            },
+          };
+      }
+    }
     let limit = target.ttl;
     if (target.fixture && "home" in body)
       limit = playerTtl(target.fixture, body, raw);
@@ -260,6 +288,7 @@ export class Gateway {
     const id = target.game;
     if (id && !validDay(this.eligible.get(id)?.date ?? ""))
       return reply(error(404, "game"));
+    if (target.date || target.game) this.twoWay?.startRefresh();
     const cacheKey = target.cacheKey ?? target.path;
     const hit = this.cache.get(cacheKey);
     if (hit && hit.expires > Date.now()) return reply(hit.result);

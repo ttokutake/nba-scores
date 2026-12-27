@@ -3,6 +3,7 @@ import {
   dateRange,
   type Game,
   japan,
+  normalizedName,
   type Player,
   type Players,
   type RosterPlayer,
@@ -243,28 +244,93 @@ async function load<T>(
 }
 
 const rosterNames = new Intl.Collator("en", { sensitivity: "base" });
+type ContractLabels = { ids: number[]; updated: number; expires: number };
+type ExtraRows = {
+  html: string;
+  members: RosterPlayer[];
+  added: RosterPlayer[];
+  twoWay?: ContractLabels;
+};
 async function rosterRows(
   game: number,
   team: Side,
   recorded: Set<number | null>,
   signal: AbortSignal,
-) {
+): Promise<ExtraRows | undefined> {
   try {
     const response = await read(`games/${game}/roster/${team}`, signal);
-    if (!response.ok) return "";
+    if (!response.ok) return;
     const members: RosterPlayer[] = response.data.members;
-    return members
+    const extra = members
       .filter((p) => !recorded.has(p.id))
-      .sort((a, b) => rosterNames.compare(a.name, b.name) || a.id - b.id)
+      .sort((a, b) => rosterNames.compare(a.name, b.name) || a.id - b.id);
+    const html = extra
       .map((p) => {
         const name = esc(p.name);
         return `<tr class="roster"><th scope="row" aria-label="${name}（現ロスター・試合記録なし）">${name}</th>${"<td>-</td>".repeat(12)}</tr>`;
       })
       .join("");
+    return { html, members, added: extra, twoWay: response.data.twoWay };
   } catch {
     // The box score remains usable without current roster data.
-    return "";
   }
+}
+
+function markContracts(
+  body: HTMLTableSectionElement,
+  players: Player[],
+  extra: ExtraRows,
+  signal: AbortSignal,
+) {
+  const labels = extra.twoWay;
+  if (
+    !labels ||
+    !Array.isArray(labels.ids) ||
+    labels.ids.length > 3 ||
+    !Number.isFinite(labels.updated) ||
+    labels.updated > Date.now() ||
+    !(labels.expires > Date.now()) ||
+    labels.expires - labels.updated > 36 * 3600_000
+  )
+    return;
+  const rows = [...players, ...extra.added];
+  const marked: HTMLElement[] = [];
+  for (const [i, p] of rows.entries()) {
+    if (!p.id || !labels.ids.includes(p.id)) continue;
+    const member = extra.members.find((m) => m.id === p.id);
+    const name = normalizedName(p.name);
+    if (
+      !member ||
+      normalizedName(member.name) !== name ||
+      rows.filter((row) => normalizedName(row.name) === name).length !== 1
+    )
+      continue;
+    const cell = body.rows[i]?.cells[0];
+    if (!cell) continue;
+    cell.classList.add("two-way");
+    cell.setAttribute(
+      "aria-label",
+      `現在の2-way契約、${cell.getAttribute("aria-label")}`,
+    );
+    marked.push(cell);
+  }
+  if (!marked.length) return;
+  const note = document.createElement("small");
+  note.className = "contracts";
+  note.innerHTML = `2W は現在の2-way契約（試合当時とは限りません）<br>CSV ${japan(new Date(labels.updated)).slice(0, 10)} 更新 · <a href="https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/nba_stats_rosters">SportsDataverse</a> 加工 · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>`;
+  element("#stats").before(note);
+  const timer = setTimeout(() => {
+    for (const cell of marked) {
+      cell.classList.remove("two-way");
+      cell.setAttribute(
+        "aria-label",
+        cell.getAttribute("aria-label")?.replace(/^現在の2-way契約、/, "") ??
+          "",
+      );
+    }
+    note.remove();
+  }, labels.expires - Date.now());
+  signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
 }
 
 function detail(g: Game, recoverGame: boolean) {
@@ -296,8 +362,13 @@ function detail(g: Game, recoverGame: boolean) {
       box.innerHTML = `<div class="switch">${toggles}</div><div id="stats" role="region" aria-label="選手成績の横スクロール" tabindex="0"></div>`;
       const stats = element("#stats");
       const recorded = new Set([...data.home, ...data.away].map((p) => p.id));
-      const rosters: Partial<Record<Side, Promise<string>>> = {};
+      const rosters: Partial<Record<Side, Promise<ExtraRows | undefined>>> = {};
+      let display: AbortController | undefined;
       const showPlayers = () => {
+        display?.abort();
+        display = new AbortController();
+        const signal = AbortSignal.any([display.signal, request.signal]);
+        box.querySelector(".contracts")?.remove();
         sizeRatios(stats, data[side]);
         stats.innerHTML = playerTable(data);
         const body = stats.querySelector("tbody");
@@ -309,9 +380,10 @@ function detail(g: Game, recoverGame: boolean) {
           recorded,
           request.signal,
         );
-        rosters[selected].then((html) => {
-          if (body.isConnected && html)
-            body.insertAdjacentHTML("beforeend", html);
+        rosters[selected].then((extra) => {
+          if (!body.isConnected || !extra || signal.aborted) return;
+          body.insertAdjacentHTML("beforeend", extra.html);
+          markContracts(body, data[selected], extra, signal);
         });
       };
       showPlayers();
