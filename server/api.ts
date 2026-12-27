@@ -1,3 +1,4 @@
+import { nameDigest } from "../src/identity.ts";
 import {
   codes,
   dateRange,
@@ -14,6 +15,7 @@ import {
   standings,
   teamIds,
 } from "./adapter.ts";
+import { type AccessStore, PlayerAccess } from "./eligibility.ts";
 import type { TwoWay } from "./two-way.ts";
 
 type Fixture = {
@@ -142,15 +144,16 @@ export class Gateway {
   private cache = new Map<string, { expires: number; result: Result }>();
   // Only validated NBA fixtures can authorize a player lookup. Never store the feed on disk.
   private eligible = new Map<number, Fixture>();
-  // Only IDs observed in a verified box score or team roster. No names on disk.
-  private eligiblePlayers = new Map<number, number>();
+  private access: PlayerAccess;
   private lock = Promise.resolve();
   private twoWay?: TwoWay;
   constructor(
     storage: Storage,
     upstream: typeof fetch = fetch,
     twoWay?: TwoWay,
+    accessStore?: AccessStore,
   ) {
+    this.access = new PlayerAccess(accessStore);
     this.twoWay = twoWay;
     this.storage = storage;
     this.upstream = upstream.bind(globalThis);
@@ -257,23 +260,6 @@ export class Gateway {
           };
       }
     }
-    if (target.game) {
-      const rows =
-        "members" in body
-          ? body.members
-          : "home" in body
-            ? [...body.home, ...body.away]
-            : [];
-      for (const player of rows) {
-        if (!player.id) continue;
-        this.eligiblePlayers.delete(player.id);
-        this.eligiblePlayers.set(player.id, Date.now() + 86400_000);
-        if (this.eligiblePlayers.size > 1200)
-          this.eligiblePlayers.delete(
-            this.eligiblePlayers.keys().next().value ?? 0,
-          );
-      }
-    }
     let limit = target.ttl;
     if (target.fixture && "home" in body)
       limit = playerTtl(target.fixture, body, raw);
@@ -304,15 +290,30 @@ export class Gateway {
     const shared = policy.match(/\bs-maxage\s*=\s*"?(\d+)/i)?.[1];
     const age = Number(response.headers.get("Age"));
     const expires = response.headers.get("Expires");
-    const ttl = Math.min(
-      Math.min(limit, Number(max ?? limit), Number(shared ?? limit)) -
-        Math.max(0, age),
-      expires ? (Date.parse(expires) - Date.now()) / 1000 : limit,
-    );
-    if (ttl > 0 && !/no-store|no-cache|private/i.test(policy)) {
+    const ttl = (cap: number) =>
+      Math.min(
+        Math.min(cap, Number(max ?? cap), Number(shared ?? cap)) -
+          Math.max(0, age),
+        expires ? (Date.parse(expires) - Date.now()) / 1000 : cap,
+      );
+    const storable = !/no-store|no-cache|private/i.test(policy);
+    if (target.game) {
+      const rows =
+        "members" in body
+          ? body.members
+          : "home" in body
+            ? [...body.home, ...body.away]
+            : [];
+      await this.access.record(
+        rows,
+        storable ? Math.floor(ttl(86400) * 1000) : 0,
+      );
+    }
+    const seconds = ttl(limit);
+    if (seconds > 0 && storable) {
       if (target.game || target.playerId)
-        result.reuseUntil = Date.now() + ttl * 1000;
-      this.remember(target.cacheKey ?? target.path, result, ttl);
+        result.reuseUntil = Date.now() + seconds * 1000;
+      this.remember(target.cacheKey ?? target.path, result, seconds);
     }
     return result;
   }
@@ -332,10 +333,8 @@ export class Gateway {
     const target = !url.search && route(url.pathname, this.eligible);
     if (!target) return reply(error(404, "route"));
     if (!key) return reply(error(503, "unconfigured"));
-    if (
-      target.playerId &&
-      (this.eligiblePlayers.get(target.playerId) ?? 0) <= Date.now()
-    )
+    const name = req.headers.get("X-Player-Name-Hash");
+    if (target.playerId && !(await this.access.allows(target.playerId, name)))
       return reply(error(404, "player"));
     const id = target.game;
     if (id && !validDay(this.eligible.get(id)?.date ?? ""))
@@ -343,7 +342,15 @@ export class Gateway {
     if (target.date || target.game) this.twoWay?.startRefresh();
     const cacheKey = target.cacheKey ?? target.path;
     const hit = this.cache.get(cacheKey);
-    if (hit && hit.expires > Date.now()) return reply(hit.result);
+    const send = async (result: Result) => {
+      if (target.playerId && name && result.status === 200) {
+        const { data } = result.body as { data: { name: string } };
+        if ((await nameDigest(data.name)) !== name)
+          return reply(error(404, "changed"));
+      }
+      return reply(result);
+    };
+    if (hit && hit.expires > Date.now()) return send(hit.result);
     let work = this.pending.get(cacheKey);
     if (!work) {
       work = this.load(target, key)
@@ -355,7 +362,7 @@ export class Gateway {
         .finally(() => this.pending.delete(cacheKey));
       this.pending.set(cacheKey, work);
     }
-    return reply(await work);
+    return send(await work);
   }
 }
 export function memoryGateway(upstream?: typeof fetch) {

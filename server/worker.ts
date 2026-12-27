@@ -1,4 +1,5 @@
 import { Gateway } from "./api.ts";
+import type { AccessStore } from "./eligibility.ts";
 import { TwoWay, type TwoWayStore } from "./two-way.ts";
 
 type Env = {
@@ -13,7 +14,9 @@ export class Scores {
   private key?: string;
   constructor(
     state: {
-      storage: ConstructorParameters<typeof Gateway>[0] & TwoWayStore;
+      storage: ConstructorParameters<typeof Gateway>[0] &
+        TwoWayStore &
+        AccessStore;
       waitUntil?: (task: Promise<void>) => void;
     },
     env: Env,
@@ -23,7 +26,7 @@ export class Scores {
       fetch,
       state.waitUntil?.bind(state),
     );
-    this.gateway = new Gateway(state.storage, fetch, twoWay);
+    this.gateway = new Gateway(state.storage, fetch, twoWay, state.storage);
     this.key = env.SPORTAPI_KEY;
   }
   fetch(req: Request) {
@@ -48,7 +51,12 @@ export default {
     if (url.pathname.startsWith("/api/")) {
       try {
         const stub = env.SCORES.get(env.SCORES.idFromName("nba"));
-        return await stub.fetch(new Request(url, { method: req.method }));
+        const headers = new Headers();
+        const name = req.headers.get("X-Player-Name-Hash");
+        if (name !== null) headers.set("X-Player-Name-Hash", name);
+        return await stub.fetch(
+          new Request(url, { method: req.method, headers }),
+        );
       } catch {
         return Response.json(
           { error: "unavailable" },

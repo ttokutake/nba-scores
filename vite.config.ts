@@ -40,7 +40,15 @@ export default defineConfig({
             return;
           }
           const response = await gateway.handle(
-            new Request(`http://localhost${req.url}`),
+            new Request(`http://localhost${req.url}`, {
+              headers: req.headers["x-player-name-hash"]
+                ? {
+                    "X-Player-Name-Hash": String(
+                      req.headers["x-player-name-hash"],
+                    ),
+                  }
+                : {},
+            }),
             process.env.SPORTAPI_KEY,
           );
           res.writeHead(response.status, Object.fromEntries(response.headers));
