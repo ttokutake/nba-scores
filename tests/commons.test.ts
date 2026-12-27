@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
-import { credit, playerInfo } from "../src/commons.ts";
+import { test, vi } from "vitest";
+import { credit, playerInfo, portrait } from "../src/commons.ts";
 
 const portraitFile = (...args: Parameters<typeof playerInfo>) =>
-  playerInfo(...args)?.file;
+  playerInfo(...args)?.files[0];
 const file = "Sample Player 2026.jpg";
 const claim = (value: string | { id: string }) => [
   { rank: "normal", mainsnak: { datavalue: { value } } },
@@ -88,7 +88,7 @@ test("a player's draft selection is independent of a usable photo and of the rig
     ["Q100957464", "Jalen Williams", "1631114", 2022, 1, 12, "OKC"],
   ] as const) {
     const info = lookup(id, name, nba);
-    assert.equal(info?.file, undefined);
+    assert.equal(info?.files[0], undefined);
     assert.ok(info?.draft?.revision);
     const { revision: _, ...selection } = info.draft;
     assert.deepEqual(selection, { year, round, pick, team });
@@ -163,6 +163,89 @@ test("draft birth-date checks do not change which portraits are requested", () =
     },
     "1999-01-01",
   );
-  assert.equal(info?.file, file);
+  assert.equal(info?.files[0], file);
   assert.equal(info?.draft, undefined);
+});
+
+test("only query eligible P18 files in rank order, once and at most three", () => {
+  const claims = [
+    ...claim("2026 Sample Player.jpg"),
+    ...claim("Other Player.jpg"),
+    ...claim("Sample Player inactive.jpg").map((c) => ({
+      ...c,
+      rank: "deprecated",
+    })),
+    ...claim(file),
+    ...claim(file),
+    ...claim("Sample Player 2018.jpg").map((c) => ({
+      ...c,
+      rank: "preferred",
+    })),
+    ...claim("Sample Player 2022.jpg"),
+    ...claim("Sample Player 2023.jpg"),
+  ];
+  assert.deepEqual(
+    playerInfo("Sample Player", {
+      Q1: { ...entity, claims: { ...entity.claims, P18: claims } },
+    })?.files,
+    ["Sample Player 2018.jpg", file, "Sample Player 2022.jpg"],
+  );
+});
+
+test("batched photo selection honors capture date, rank and reuse conditions independently of upload order", async () => {
+  const older = "Sample Player 2018.jpg";
+  const newer = "Sample Player 2022.jpg";
+  function page(name: string, day: string, limits: string) {
+    const key = name.replaceAll(" ", "_");
+    return {
+      title: `File:${name}`,
+      imageinfo: [
+        {
+          thumburl: `https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/${key}/250px-${key}`,
+          timestamp: name === older ? "2025-01-01" : "2023-01-01",
+          extmetadata: {
+            Artist: { value: "Example" },
+            LicenseShortName: { value: "CC BY-SA 4.0" },
+            LicenseUrl: {
+              value: "https://creativecommons.org/licenses/by-sa/4.0/",
+            },
+            Restrictions: { value: limits },
+            DateTimeOriginal: { value: day },
+          },
+        },
+      ],
+    };
+  }
+  for (const [base, alternate, restriction, expected] of [
+    ["2018-12-31", "2022-01-11 23:00:00", "", newer],
+    ["2018-12-31", "2022-01-11", "personality", older],
+    ["", "2022-01-11", "", older],
+    ["2018-12-31", "", "", older],
+    ["2018-12-31", "2018-12-31", "", older],
+    ["2018-12-31", "2022-02-30", "", older],
+    ["2018-12-31", "2099-01-01", "", older],
+  ]) {
+    const fetch = vi.fn(async (url: URL) => {
+      assert.equal(
+        url.searchParams.get("titles"),
+        `File:${older}|File:${newer}`,
+      );
+      return Response.json({
+        query: {
+          pages: [page(newer, alternate, restriction), page(older, base, "")],
+        },
+      });
+    });
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const photo = await portrait(
+        [older, newer],
+        new AbortController().signal,
+      );
+      assert.equal(fetch.mock.calls.length, 1);
+      assert.ok(photo?.source.endsWith(expected.replaceAll(" ", "_")));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
 });
