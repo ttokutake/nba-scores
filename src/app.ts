@@ -126,9 +126,9 @@ function sizeRatios(stats: HTMLElement, players: GameLine[], recent = false) {
     }
     const digits = result.split(/[.%]/)[0].length;
     const count = Math.max(2, fraction.length - 1) + digits;
+    // Keep both tracks as wide as the longest values on the selected team.
+    if (!recent) stats.style.setProperty(`--${key}-fraction`, `"${fraction}"`);
     if (key === "at") {
-      // The two hidden grid samples size the tracks to the longest displayed values.
-      stats.style.setProperty("--at-fraction", `"${fraction}"`);
       stats.style.setProperty("--at-sample", `"${result}"`);
       const spacing = result === "–" ? 1.8 : 2.7;
       stats.style.setProperty(
@@ -323,6 +323,8 @@ function showProfile(button: HTMLButtonElement, recheck = false) {
       content.innerHTML = profileContent(p);
       const recent = content.querySelector<HTMLElement>(".recent");
       if (recent) sizeRatios(recent, p.recent, true);
+      const credits = document.createElement("footer");
+      credits.setAttribute("aria-label", "出典とライセンス");
       const lookup = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
       wikiPlayer(p.name, lookup, p.birthDate)
         .then((info) => {
@@ -330,8 +332,11 @@ function showProfile(button: HTMLButtonElement, recheck = false) {
           const { draft, files } = info;
           if (draft) {
             const line = document.createElement("p");
-            line.innerHTML = `<small>ドラフト</small>${draft.year}年 ${draft.round}巡目 全体${draft.pick}位（${draft.team}指名）<small><a href="https://en.wikipedia.org/w/index.php?oldid=${draft.revision}" target="_blank" rel="noreferrer">英語版Wikipedia寄稿者</a>より加工 · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" aria-label="ドラフトデータの CC BY-SA 4.0">CC BY-SA 4.0</a></small>`;
+            line.setAttribute("aria-describedby", "draft-credit");
+            line.innerHTML = `<small>ドラフト</small>${draft.year}年 ${draft.round}巡目 全体${draft.pick}位（${draft.team}指名）`;
             content.querySelector(".bio > div")?.append(line);
+            credits.innerHTML = `<p id="draft-credit">ドラフト情報は<a href="https://en.wikipedia.org/w/index.php?oldid=${draft.revision}" target="_blank" rel="noreferrer">英語版Wikipedia寄稿者</a>の指名表を加工 · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" aria-label="ドラフトデータの CC BY-SA 4.0">CC BY-SA 4.0</a></p>`;
+            content.append(credits);
           }
           if (files.length) return portrait(files, lookup);
         })
@@ -342,10 +347,13 @@ function showProfile(button: HTMLButtonElement, recheck = false) {
           img.alt = p.name;
           img.onload = () => {
             if (signal.aborted) return;
-            const figure = document.createElement("figure");
-            figure.innerHTML = `<figcaption><a rel="noreferrer" target="_blank" href="${esc(photo.source)}">Wikimedia Commons</a> · ${esc(photo.author)} · <a rel="noreferrer" target="_blank" href="${esc(photo.terms)}">${esc(photo.license)}</a></figcaption>`;
-            figure.prepend(img);
-            content.querySelector(".bio")?.prepend(figure);
+            img.setAttribute("aria-describedby", "photo-credit");
+            content.querySelector(".bio")?.prepend(img);
+            const credit = document.createElement("p");
+            credit.id = "photo-credit";
+            credit.innerHTML = `画像は<a rel="noreferrer" target="_blank" href="${esc(photo.source)}">Wikimedia Commons</a>より · ${esc(photo.author)} · <a rel="noreferrer" target="_blank" href="${esc(photo.terms)}" aria-label="画像の ${esc(photo.license)}">${esc(photo.license)}</a>`;
+            credits.prepend(credit);
+            if (!credits.isConnected) content.append(credits);
           };
           img.src = photo.url;
         })
