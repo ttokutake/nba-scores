@@ -217,7 +217,7 @@ function hideProfile() {
   dialog.close();
   dialog.replaceChildren();
 }
-function showProfile(button: HTMLButtonElement) {
+function showProfile(button: HTMLButtonElement, recheck = false) {
   const id = button.dataset.player;
   const name = button.textContent?.trim();
   if (!name || !id) return;
@@ -229,26 +229,53 @@ function showProfile(button: HTMLButtonElement) {
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
   const content = element(".profile-content");
+  const matches = (p: Pick<Player, "id" | "name">) =>
+    p.id === Number(id) && normalizedName(p.name) === normalizedName(name);
   function unavailable(code: string) {
     if (signal.aborted) return;
-    content.innerHTML =
-      code === "player"
-        ? "<p>選手情報の取得には試合の再読み込みが必要です。</p>"
-        : notice(code, false);
+    if (code === "changed" || (code === "player" && recheck)) {
+      content.innerHTML =
+        '<p role="alert">選手を確認できません。試合を再読み込みしてください。</p>';
+      return;
+    }
+    const expired = code === "player";
+    content.innerHTML = expired
+      ? '<p role="alert">選手の再確認が必要です。<br><button>再確認して開く</button></p>'
+      : notice(code, false);
     content
       .querySelector("button")
-      ?.addEventListener("click", () => showProfile(button), { once: true });
+      ?.addEventListener("click", () => showProfile(button, expired), {
+        once: true,
+      });
   }
-  read(`players/${id}`, signal)
+  async function loadProfile() {
+    if (recheck) {
+      // Restore only the verified source of this row, without replacing the table.
+      const game = Number(gameRoute()?.[2]);
+      const team = side;
+      const schedule = await read(`games/${date}`, signal);
+      if (signal.aborted || !schedule.ok) return schedule;
+      const changed = { ok: false, error: "changed", data: undefined };
+      if (!schedule.data.some((g: Game) => g.id === game && g.box))
+        return changed;
+      const roster = button.closest("tr.roster");
+      const path = `games/${game}/${roster ? `roster/${team}` : "players"}`;
+      details.delete(path);
+      const source = await read(path, signal);
+      if (signal.aborted || !source.ok) return source;
+      const rows: (RosterPlayer | Player)[] = roster
+        ? source.data.members
+        : source.data[team];
+      if (!rows.some(matches)) return changed;
+    }
+    return read(`players/${id}`, signal);
+  }
+  loadProfile()
     .then((response) => {
       if (signal.aborted) return;
       if (!response.ok) return unavailable(response.error);
       const p: Profile = response.data;
-      if (
-        p.id !== Number(id) ||
-        normalizedName(p.name) !== normalizedName(name)
-      )
-        return unavailable("player");
+      if (!matches(p)) return unavailable("changed");
       content.innerHTML = profileContent(p);
       portrait(p.name, AbortSignal.any([signal, AbortSignal.timeout(8000)]))
         .then((photo) => {
@@ -553,11 +580,14 @@ function detail(g: Game, recoverGame: boolean) {
   );
 }
 
+const gameRoute = () =>
+  location.hash.match(/^#games\/(20\d\d-\d\d-\d\d)\/(\d+)$/);
+
 function render(refresh = false) {
   request?.abort();
   request = new AbortController();
   const rank = location.hash === "#standings";
-  const route = location.hash.match(/^#games\/(20\d\d-\d\d-\d\d)\/(\d+)$/);
+  const route = gameRoute();
   const tab = rank ? "standings-tab" : "games-tab";
   for (const link of document.querySelectorAll("nav a")) {
     link.setAttribute(
