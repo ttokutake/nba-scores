@@ -101,28 +101,20 @@ function combinedStat(a: number | null, b: number | null, percent = false) {
   return { fraction: `${stat(a)}/${stat(b)}`, result };
 }
 const boxKeys = ["fg", "three", "at"] as const;
-const recentKeys = ["fg", "three", "ft", "at"] as const;
-type RatioKeys = typeof boxKeys | typeof recentKeys;
-type StatLine = GameLine | Profile["recent"][number];
-function ratios(p: StatLine) {
-  return {
-    fg: combinedStat(p.fgm, p.fga, true),
-    three: combinedStat(p.tpm, p.tpa, true),
-    ft: "ftm" in p ? combinedStat(p.ftm, p.fta, true) : null,
-    at: combinedStat(p.ast, p.tov),
-  };
+const recentKeys = ["fg", "three"] as const;
+function ratio(p: GameLine, key: (typeof boxKeys)[number]) {
+  if (key === "fg") return combinedStat(p.fgm, p.fga, true);
+  if (key === "three") return combinedStat(p.tpm, p.tpa, true);
+  return combinedStat(p.ast, p.tov);
 }
-function sizeRatios(
-  stats: HTMLElement,
-  players: StatLine[],
-  keys: RatioKeys = boxKeys,
-) {
-  const rows = players.filter((p) => !p.dnp).map(ratios);
+function sizeRatios(stats: HTMLElement, players: GameLine[], recent = false) {
+  const keys = recent ? recentKeys : boxKeys;
+  const rows = players.filter((p) => !p.dnp);
   for (const key of keys) {
     let fraction = "";
     let result = "–";
     for (const row of rows) {
-      const value = row[key];
+      const value = ratio(row, key);
       if (!value) continue;
       if (
         value.fraction.length > fraction.length ||
@@ -160,28 +152,33 @@ function statHeaders(view: "game" | "season" | "recent" = "game") {
   const shooting = season ? "成功率" : "成功数／試投数と成功率";
   return `<th>MIN</th><th>PTS</th><th>AST</th><th>REB</th>
     <th aria-label="FG% ${shooting}">FG%</th><th aria-label="3P% ${shooting}">3P%</th>
-    ${view === "game" ? "" : `<th aria-label="FT% フリースロー${shooting}">FT%</th>`}
+    ${season ? `<th aria-label="FT% フリースロー成功率">FT%</th>` : ""}
+    ${
+      view === "recent"
+        ? ""
+        : `
     <th aria-label="AST/TO ${season ? "アシストとターンオーバーの比率" : "アシスト数／ターンオーバー数と比率"}">AST/TO</th>
-    <th aria-label="ORB オフェンスリバウンド">ORB</th><th aria-label="DRB ディフェンスリバウンド">DRB</th><th aria-label="BLK ブロック">BLK</th><th aria-label="STL スティール">STL</th>`;
+    <th aria-label="ORB オフェンスリバウンド">ORB</th><th aria-label="DRB ディフェンスリバウンド">DRB</th>`
+    }
+    <th aria-label="BLK ブロック">BLK</th><th aria-label="STL スティール">STL</th>`;
 }
 function gameColumns(recent = false) {
-  return `<colgroup><col span="${recent ? 5 : 6}"><col class="fg"><col class="three">${recent ? '<col class="ft">' : ""}<col class="at"><col span="4"></colgroup>`;
+  return `<colgroup><col span="${recent ? 5 : 6}"><col class="fg"><col class="three">${recent ? '<col span="2">' : '<col class="at"><col span="4">'}</colgroup>`;
 }
-function gameCells(r: StatLine, keys: RatioKeys = boxKeys) {
-  const stats = ratios(r);
+function gameCells(r: GameLine, recent = false) {
+  const keys = recent ? recentKeys : boxKeys;
   const values = [
     r.min,
     r.pts,
     r.ast,
     r.reb,
     ...keys.map((key) => {
-      const value = stats[key];
+      const value = ratio(r, key);
       return value
         ? `<span class="ratio ${key}"><span>${value.fraction}</span> | <span>${value.result}</span></span>`
         : "–";
     }),
-    r.oreb,
-    r.dreb,
+    ...(recent ? [] : [r.oreb, r.dreb]),
     r.blk,
     r.stl,
   ];
@@ -230,13 +227,13 @@ function profileContent(p: Profile) {
   const recent = p.recent
     .map(
       (r) =>
-        `<tr><th scope="row"><time datetime="${r.day}" aria-label="${r.day}">${r.day.slice(5).replace("-", "/")}</time><small>${r.opponent ?? "–"} ${r.result}${r.dnp ? " 欠場" : ""}</small></th>${gameCells(r, recentKeys)}</tr>`,
+        `<tr><th scope="row"><time datetime="${r.day}" aria-label="${r.day}">${r.day.slice(5).replace("-", "/")}</time><small>${r.opponent ?? "–"} ${r.result}${r.dnp ? " 欠場" : ""}</small></th>${gameCells(r, true)}</tr>`,
     )
     .join("");
   return `<div class="bio"><div>${basic ? `<b>${basic}</b>` : ""}${bio ? `<p>${bio}</p>` : ""}
  ${p.birthDate ? `<p><small>生年月日</small><time datetime="${esc(p.birthDate)}">${esc(p.birthDate.replaceAll("-", "/"))}</time>（${p.age}歳）</p>` : ""}
  ${p.birthPlace ? `<p><small>出生地</small>${esc(p.birthPlace)}</p>` : ""}
- ${p.country ? `<p><small>出身国（SportAPI表記）</small>${esc(p.country)}</p>` : ""}
+ ${p.country ? `<p><small>出身国</small>${esc(p.country)}</p>` : ""}
  </div></div>
  ${
    seasons
@@ -325,7 +322,7 @@ function showProfile(button: HTMLButtonElement, recheck = false) {
       if (!matches(p)) return unavailable("changed");
       content.innerHTML = profileContent(p);
       const recent = content.querySelector<HTMLElement>(".recent");
-      if (recent) sizeRatios(recent, p.recent, recentKeys);
+      if (recent) sizeRatios(recent, p.recent, true);
       const lookup = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
       wikiPlayer(p.name, lookup, p.birthDate)
         .then((info) => {

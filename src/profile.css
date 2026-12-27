@@ -145,14 +145,9 @@ html:has(dialog[open]) {
   font-weight: 600;
 }
 .recent {
-  --stat-count: 8;
+  --stat-count: 6;
+  --at-width: 0px;
   --name-width: 92px;
-}
-.recent col.ft {
-  width: var(--ft-width);
-}
-.recent .ratio.ft::after {
-  content: var(--ft-sample);
 }
 .players tbody th:has(.player-name) {
   padding-block: 1px;
