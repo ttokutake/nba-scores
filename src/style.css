@@ -448,6 +448,27 @@ tbody :is(td, th) {
 .players tbody th.starter {
   font-weight: 700;
 }
+.two-way::before {
+  content: "2W";
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 3px;
+  border-radius: 3px;
+  font-size: 10px;
+  line-height: 1.5;
+  font-weight: 650;
+  background: #eff3fb;
+  color: var(--blue);
+  vertical-align: 1px;
+}
+.contracts {
+  margin-bottom: 8px;
+  font-size: 11px;
+  line-height: 1.7;
+}
+.contracts a {
+  text-decoration: underline;
+}
 button:focus-visible,
 a:focus-visible,
 label:focus-within {

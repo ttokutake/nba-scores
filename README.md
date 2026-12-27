@@ -52,8 +52,16 @@ CHROMIUM_PATH=/usr/bin/chromium pnpm test:e2e
 - 選手成績は通常15分です。終了済みで両チームの主要な個人成績が揃い、合計得点も一致する場合、日程の試合最終更新時刻から3時間以上で1時間、24時間以上で24時間に延ばします。正確な終了時刻は提供されません。日程の再取得で最終更新時刻や得点が変われば、古い成績を使いません。
 - 同じタブで同じ日程から詳細を開き直す場合、選手成績とロスターは DO が返した残り時間内だけ再利用します。日程の再取得やページの再読み込みでタブ内の保持分を破棄します。
 - キャッシュがない場合の上流取得は日程と順位表が各1回、一覧からの詳細が最大2回、相手チームへの初回切替が最大1回です。詳細の直リンクは日程を含め最大3回、途中で DO が試合情報を失うと日程の読み直しを含め最大4回です。
-- 上流の429では全経路で待機し、502に変換した失敗は同一経路で30秒間抑制します。永続化するのは回数と待機期限のみです。再起動、キャッシュ禁止、集中アクセスで共有枠を使い切る場合があります。利用者別の保証はありません。
+- 上流の429では全経路で待機し、502に変換した失敗は同一経路で30秒間抑制します。SportAPI について永続化するのは回数と待機期限のみです。再起動、キャッシュ禁止、集中アクセスで共有枠を使い切る場合があります。利用者別の保証はありません。
 - [Workers Free](https://developers.cloudflare.com/workers/platform/limits/) のリクエストは1日10万件、CPU は1件10msです。[Durable Objects Free](https://developers.cloudflare.com/durable-objects/platform/pricing/) にも別途1日10万件などの制限があります。静的ファイルも Worker を通り、上流に送らない要求も Cloudflare の枠を使います。
+
+## 現在の2-way契約
+
+試合詳細の選手名に付く 2W は配布名簿の更新時点の契約を示します。Worker で既存のロスター応答に付加し、SportAPI への追加照会は行いません。Vite 単体では表示されません。
+
+- [SportsDataverse のシーズン別名簿](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/nba_stats_rosters) の `supplemental_status=1` を現在の2-way契約の候補として扱います。試合当時の契約は判定しません。チームと正規化した表示名が両名簿で一意に一致した人に限定します。生年月日の照合や別サービス間の選手IDの比較はしません。
+- 共有する Scores が日程などのアクセス時に24時間に1度、配布情報とCSVをバックグラウンドで取得します。全30チームを検証し、1チーム3人までのチーム・氏名のハッシュと更新・再取得時刻だけを別キーに保存します。ハッシュは匿名化を保証しません。CSV更新から36時間または次の取得期限で表示を停止します。初回取得中、異常時、照合不能時は2Wを付けません。
+- Data: [SportsDataverse (sportsdataverse.org)](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/nba_stats_rosters), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。配布名簿を上記の方法で加工しています。[利用条件](https://github.com/sportsdataverse/sportsdataverse-data/blob/main/DATA-USE.md) は私的研究を認めています。編纂物のライセンスとは別に、[NBA側の条件](https://www.nba.com/termsofuse) に照らした一般公開の可否は未確認です。
 
 ## 本番配信
 

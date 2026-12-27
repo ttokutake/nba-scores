@@ -1,4 +1,5 @@
 import { Gateway } from "./api.ts";
+import { TwoWay, type TwoWayStore } from "./two-way.ts";
 
 type Env = {
   SPORTAPI_KEY?: string;
@@ -11,10 +12,18 @@ export class Scores {
   private gateway: Gateway;
   private key?: string;
   constructor(
-    state: { storage: ConstructorParameters<typeof Gateway>[0] },
+    state: {
+      storage: ConstructorParameters<typeof Gateway>[0] & TwoWayStore;
+      waitUntil?: (task: Promise<void>) => void;
+    },
     env: Env,
   ) {
-    this.gateway = new Gateway(state.storage);
+    const twoWay = new TwoWay(
+      state.storage,
+      fetch,
+      state.waitUntil?.bind(state),
+    );
+    this.gateway = new Gateway(state.storage, fetch, twoWay);
     this.key = env.SPORTAPI_KEY;
   }
   fetch(req: Request) {
