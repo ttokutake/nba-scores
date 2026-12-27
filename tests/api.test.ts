@@ -840,3 +840,144 @@ test("profiles require an NBA record, share pending work, honor expiry and never
   assert.equal((await get("43")).status, 404);
   assert.equal(calls, 4);
 });
+
+test("a verified player survives an idle restart, with gates and quota intact", async () => {
+  const { nameDigest } = await import("../src/identity.ts");
+  const records = new Map<string, unknown>([["unrelated", "untouched"]]);
+  let calls = 0,
+    reads = 0,
+    writes = 0;
+  let name = "Sample";
+  const create = () =>
+    new Gateway(
+      {
+        get: async () => records.get("quota") as Budget | undefined,
+        put: async (k, v) => {
+          records.set(k, v);
+        },
+      },
+      async (url) => {
+        calls++;
+        if (String(url).endsWith("league=nba"))
+          return Response.json({
+            ...base,
+            data: [{ ...fixtures[0], status: "FT" }],
+          });
+        if (String(url).endsWith("/games/1/players"))
+          return Response.json({
+            success: true,
+            game: { id: 1 },
+            data: { home: [{ player: { id: 42, name: "Sample" } }], away: [] },
+          });
+        if (String(url).endsWith("/teams/1/roster"))
+          return Response.json(
+            {
+              success: true,
+              team: { id: 1 },
+              data: [{ id: 43, name: "Extra", team_id: 1 }],
+            },
+            { headers: { "Cache-Control": "private, no-store" } },
+          );
+        return Response.json({ success: true, data: { id: 42, name } });
+      },
+      undefined,
+      {
+        get: async (k) => {
+          reads++;
+          return structuredClone(
+            records.get(k) as [string, number][] | undefined,
+          );
+        },
+        put: async (k, v) => {
+          writes++;
+          records.set(k, structuredClone(v));
+        },
+      },
+    );
+  const original = create();
+  await original.handle(request(), "test");
+  await Promise.all(
+    ["players", "roster/home"].map((s) =>
+      original.handle(request(`/api/games/1/${s}`), "test"),
+    ),
+  );
+  const start = Date.now();
+  const access = async (g: Gateway, id: number, player: string) => {
+    const req = request(`/api/players/${id}`);
+    req.headers.set("X-Player-Name-Hash", await nameDigest(player));
+    return g.handle(req, "test");
+  };
+  assert.equal(calls, 3);
+  assert.equal(records.get("unrelated"), "untouched");
+  assert.doesNotMatch(
+    JSON.stringify(records.get("player-access:v1")),
+    /Sample|Extra|team_id/,
+  );
+  vi.setSystemTime(start + 23 * 3600000);
+  const cold = create();
+  for (const [id, player] of [
+    [43, "Extra"],
+    [99, "Sample"],
+    [42, "Someone Else"],
+  ] as const)
+    assert.equal((await access(cold, id, player)).status, 404);
+  assert.equal(calls, 3);
+  const pair = await Promise.all([
+    access(cold, 42, "Sample"),
+    access(cold, 42, "Sámple"),
+  ]);
+  assert.deepEqual(
+    pair.map((r) => r.status),
+    [200, 200],
+  );
+  assert.equal((await access(cold, 42, "Sample")).status, 200);
+  assert.equal(calls, 4);
+  assert.equal((records.get("quota") as Budget).month, 4);
+  assert.equal(reads, 2);
+  assert.ok(writes <= 2);
+  name = "Other";
+  const wrong = await access(create(), 42, "Sample");
+  assert.equal(wrong.status, 404);
+  assert.deepEqual(await wrong.json(), { error: "changed" });
+  vi.setSystemTime(start + 86400000);
+  assert.equal((await access(create(), 42, "Sample")).status, 404);
+  assert.equal(calls, 5);
+  assert.equal(records.get("unrelated"), "untouched");
+});
+
+test("eligibility caps at 1200 and respects shorter retention and storage failures", async () => {
+  const { PlayerAccess } = await import("../server/eligibility.ts");
+  const { nameDigest } = await import("../src/identity.ts");
+  const hash = await nameDigest("Test");
+  let saved: [string, number][] = [];
+  const create = () =>
+    new PlayerAccess({
+      get: async () => saved,
+      put: async (_, v) => {
+        saved = v;
+      },
+    });
+  const access = create();
+  await access.record(
+    Array.from({ length: 1201 }, (_, i) => ({ id: i + 1, name: "Test" })),
+    30000,
+  );
+  assert.equal(saved.length, 1200);
+  assert.ok(Buffer.byteLength(JSON.stringify(saved)) < 110000);
+  const cold = create();
+  assert.equal(await cold.allows(1, hash), false);
+  assert.equal(await cold.allows(2, hash), true);
+  vi.setSystemTime(Date.now() + 30000);
+  assert.equal(await cold.allows(2, hash), false);
+  const broken = new PlayerAccess({
+    get: async () => {
+      throw Error("storage");
+    },
+    put: async () => {
+      throw Error("storage");
+    },
+  });
+  assert.equal(await broken.allows(2, hash), false);
+  await broken.record([{ id: 2, name: "Test" }], 60000);
+  assert.equal(await broken.allows(2, hash), true);
+});

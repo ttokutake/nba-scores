@@ -1,4 +1,5 @@
 import { portrait } from "./commons.ts";
+import { nameDigest } from "./identity.ts";
 import {
   codes,
   dateRange,
@@ -302,7 +303,7 @@ function showProfile(button: HTMLButtonElement, recheck = false) {
         : source.data[team];
       if (!rows.some(matches)) return changed;
     }
-    return read(`players/${id}`, signal);
+    return read(`players/${id}`, signal, await nameDigest(name));
   }
   loadProfile()
     .then((response) => {
@@ -403,12 +404,15 @@ function notice(code: string, rank: boolean) {
 }
 // Reuse only details from the current schedule in this tab. A reload starts fresh.
 const details = new Map<string, { expires: number; data: unknown }>();
-async function read(path: string, signal: AbortSignal) {
+async function read(path: string, signal: AbortSignal, nameHash?: string) {
   const start = Date.now();
   const hit = details.get(path);
   if (hit && hit.expires > start)
     return { ok: true, data: hit.data, error: undefined };
-  const response = await fetch(`/api/${path}`, { signal });
+  const response = await fetch(`/api/${path}`, {
+    signal,
+    headers: nameHash ? { "X-Player-Name-Hash": nameHash } : {},
+  });
   const { data, error } = await response.json();
   const seconds = Number(response.headers.get("X-Reuse-Seconds"));
   if (response.ok && !signal.aborted && seconds > 0)

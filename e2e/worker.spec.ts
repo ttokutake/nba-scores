@@ -301,6 +301,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
   const external: string[] = [];
   let releaseAvailable = false;
   let rosterChanged = false;
+  let legacyTab = false;
   const outboundService = async (req: Request) => {
     if (!req.url.startsWith(upstream)) {
       expect(req.headers.has("X-Api-Key")).toBe(false);
@@ -519,7 +520,10 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         });
       }
       if (url.origin !== origin) return route.abort();
-      const r = await current.dispatchFetch(url.href);
+      const hash = route.request().headers()["x-player-name-hash"];
+      const r = await current.dispatchFetch(url.href, {
+        headers: hash && !legacyTab ? { "X-Player-Name-Hash": hash } : {},
+      });
       if (url.pathname.endsWith("/roster/home") && r.ok) {
         expect(r.headers.get("x-two-way-status")).toBe(
           releaseAvailable ? "matched" : "csv-503",
@@ -1301,7 +1305,34 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       calls.filter((url) => url.startsWith(`${upstream}players/`)),
     ).toEqual([1, 100, 3, 2].map((n) => `${upstream}players/${n}?stage=all`));
 
-    // Keep the game and its tab cache open while the shared object restarts.
+    // Leave a game open across an idle period and restart the shared object.
+    await page.reload();
+    await expect(roster).toBeVisible();
+    await page.clock.setFixedTime(new Date(now.getTime() + 7200000));
+    for (const [team, id, expected] of [
+      ["away", 3, "シーズン成績"],
+      ["home", 100, "成績は未配信です"],
+    ] as const) {
+      const tab = page.locator(`[data-side="${team}"]`);
+      await tab.tap();
+      const player = page.locator(`[data-player="${id}"]`);
+      await player.focus();
+      await empty.setOptions(options(true));
+      calls.length = 0;
+      await player.tap();
+      await expect(modal).toContainText(expected);
+      await page.goBack();
+      await expect(player).toBeFocused();
+      await expect(tab).toHaveAttribute("aria-pressed", "true");
+      await player.tap();
+      await expect(modal).toContainText(expected);
+      await page.goBack();
+      await expect(modal).toHaveCount(0);
+      expect(calls).toEqual([`${upstream}players/${id}?stage=all`]);
+    }
+    await page.clock.setFixedTime(now);
+    // A tab from before the upgrade sends no hash. Keep the explicit recovery path.
+    legacyTab = true;
     await page.reload();
     await expect(roster).toBeVisible();
     for (const [team, id, source, expected] of [
