@@ -425,16 +425,16 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       const stats = main.getByRole("table", { name: "選手成績" });
       await expect(stats.locator("thead th")).toHaveText([
         "選手",
-        "P",
+        "POS",
         "MIN",
         "PTS",
         "AST",
         "REB",
         "FG%",
         "3P%",
-        "A/T",
-        "OR",
-        "DR",
+        "AST/TO",
+        "ORB",
+        "DRB",
         "BLK",
         "STL",
       ]);
@@ -448,7 +448,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(removed).toHaveCount(0);
       await page.reload();
       await expect(
-        stats.getByRole("columnheader", { name: "ポジション" }),
+        stats.getByRole("columnheader", { name: "POS ポジション" }),
       ).toBeVisible();
       await expect(currentTab).toHaveCount(0);
       const checkNames = async (normal: string) => {
@@ -527,7 +527,9 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       for (const name of [
         "FG% 成功数／試投数と成功率",
         "3P% 成功数／試投数と成功率",
-        "A/T アシスト数／ターンオーバー数と比率",
+        "AST/TO アシスト数／ターンオーバー数と比率",
+        "ORB オフェンスリバウンド",
+        "DRB ディフェンスリバウンド",
       ]) {
         await expect(stats.getByRole("columnheader", { name })).toBeVisible();
       }
