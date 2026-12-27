@@ -72,24 +72,31 @@ html:has(dialog[open]) {
   text-align: left;
   margin: 4px 0 0;
 }
-.bio figure {
-  margin: 0;
-  flex: none;
-  width: 108px;
-}
 .bio img {
   display: block;
-  width: 100%;
+  flex: none;
+  width: 108px;
   max-height: 126px;
   object-fit: contain;
 }
-.bio figcaption {
-  font-size: 10px;
-  line-height: 1.4;
-  margin-top: 4px;
-  color: var(--muted);
+.profile footer {
+  margin-top: 18px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
 }
-.bio a {
+.profile footer p {
+  margin: 0;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.profile footer p + p {
+  margin-top: 6px;
+}
+.profile footer a {
+  white-space: nowrap;
+  color: var(--blue);
   text-decoration: underline;
 }
 .profile h2 {

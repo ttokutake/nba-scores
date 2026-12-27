@@ -416,17 +416,25 @@ tbody :is(td, th) {
 .ratio.three::after {
   content: var(--three-sample);
 }
-.ratio.at {
+#stats .ratio {
   grid-template-columns: auto auto auto;
   justify-content: center;
+  column-gap: 0.25em;
+  padding-inline: 0.05em;
 }
-.ratio.at > :first-child,
-.ratio.at::before {
+#stats .ratio > :first-child,
+#stats .ratio::before {
   grid-area: 1 / 1;
 }
-.ratio.at::before {
-  content: var(--at-fraction);
+#stats .ratio::before {
+  content: var(--fg-fraction);
   visibility: hidden;
+}
+#stats .ratio.three::before {
+  content: var(--three-fraction);
+}
+#stats .ratio.at::before {
+  content: var(--at-fraction);
 }
 .ratio.at::after {
   content: var(--at-sample);

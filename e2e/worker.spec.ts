@@ -856,9 +856,9 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(last).toBeInViewport({ ratio: 0.95 });
       expect(await left()).toBe(start);
       await fits();
-      const checkAt = async () => {
+      const checkSpacing = async (key: string) => {
         const metrics = await rows
-          .locator("td:nth-child(9) .ratio")
+          .locator(`.ratio.${key}`)
           .evaluateAll((cells) => {
             const range = document.createRange();
             const sizes = cells.map((cell) => {
@@ -885,12 +885,14 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
                 cells[0].lastElementChild?.getBoundingClientRect().width ?? 0,
             };
           });
-        expect(metrics.left).toBeGreaterThan(0);
+        expect(metrics.left).toBeGreaterThan(2.5);
         expect(Math.abs(metrics.left - metrics.right)).toBeLessThan(0.1);
         expect(Math.abs(metrics.track - metrics.widest)).toBeLessThan(0.1);
         return metrics.track;
       };
-      const homeAt = await checkAt();
+      await checkSpacing("fg");
+      await checkSpacing("three");
+      const homeAt = await checkSpacing("at");
       const fgWidth = await ratios(0)
         .first()
         .evaluate((c) => c.getBoundingClientRect().width);
@@ -906,7 +908,8 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
           .first()
           .evaluate((c) => c.getBoundingClientRect().width),
       ).toBeLessThan(fgWidth);
-      expect(await checkAt()).toBeGreaterThan(homeAt);
+      await checkSpacing("fg");
+      expect(await checkSpacing("at")).toBeGreaterThan(homeAt);
       await expect(added).toHaveCount(0);
       await expect(page.getByRole("alert")).toHaveCount(0);
       await checkNames("Sample B（欠場）");
@@ -1219,6 +1222,9 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(modal).toContainText("#00");
       await expect(modal).toContainText("191cm");
       const bio = modal.locator(".bio");
+      const credits = modal.getByRole("contentinfo", {
+        name: "出典とライセンス",
+      });
       await expect(bio.locator('time[datetime="1999-01-01"]')).toHaveText(
         "1999/01/01",
       );
@@ -1227,13 +1233,13 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(bio).toContainText("出身国USA");
       await expect(bio).toContainText("2018年 1巡目 全体11位（CHA指名）");
       await expect(
-        bio.getByRole("link", { name: "英語版Wikipedia寄稿者" }),
+        credits.getByRole("link", { name: "英語版Wikipedia寄稿者" }),
       ).toHaveAttribute(
         "href",
         /^https:\/\/en\.wikipedia\.org\/w\/index\.php\?oldid=\d+$/,
       );
       await expect(
-        bio.getByRole("link", {
+        credits.getByRole("link", {
           name: "ドラフトデータの CC BY-SA 4.0",
           exact: true,
         }),
@@ -1246,9 +1252,40 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       );
       await expect(lines).toHaveCount(8);
       await expect(lines.nth(2).getByRole("rowheader")).toContainText("欠場");
-      if (width !== 390)
-        await expect(modal.locator("figcaption")).toContainText("CC BY-SA 4.0");
-      else await expect(modal.locator("img")).toHaveCount(0);
+      await expect(bio.getByRole("link")).toHaveCount(0);
+      await expect(
+        modal.locator(".profile-scroll + footer:last-child"),
+      ).toHaveCount(1);
+      await expect(credits.locator("p").last()).toContainText(
+        "ドラフト情報は英語版Wikipedia寄稿者の指名表を加工",
+      );
+      if (width !== 390) {
+        await expect(
+          bio.getByRole("img", { name: "Sample Player" }),
+        ).toHaveAccessibleDescription(/画像は.*Example.*CC BY-SA 4.0/);
+        await expect(credits.locator("p").first()).toContainText(
+          "画像はWikimedia Commonsより · Example",
+        );
+        await expect(
+          credits.getByRole("link", { name: "Wikimedia Commons" }),
+        ).toHaveAttribute(
+          "href",
+          "https://commons.wikimedia.org/wiki/File:Sample_Player_2025.jpg",
+        );
+        await expect(
+          credits.getByRole("link", { name: "画像の CC BY-SA 4.0" }),
+        ).toHaveAttribute(
+          "href",
+          "https://creativecommons.org/licenses/by-sa/4.0/",
+        );
+      } else {
+        await expect(modal.locator("img")).toHaveCount(0);
+        await expect(credits.locator("p")).toHaveCount(1);
+      }
+      await credits.scrollIntoViewIfNeeded();
+      await expect(credits).toBeInViewport({ ratio: 1 });
+      await credits.getByRole("link").last().focus();
+      await expect(credits.getByRole("link").last()).toBeFocused();
       expect(
         await modal.evaluate((el) => el.scrollWidth <= el.clientWidth),
       ).toBe(true);
@@ -1308,6 +1345,8 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "2026年 1巡目 全体16位（MEM指名）",
       );
       await expect(modal.locator("img")).toHaveCount(0);
+      await expect(credits.locator("p")).toHaveCount(1);
+      await expect(credits).toContainText("ドラフト情報は");
       expect(queries).toEqual({
         people: baseline.people + 2,
         photos: baseline.photos + 1,
@@ -1326,6 +1365,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await page.locator('[data-player="3"]').tap();
       await expect(modal).toContainText("シーズン成績");
       await expect(modal.locator(".bio")).not.toContainText("ドラフト");
+      await expect(modal.locator("footer")).toHaveCount(0);
       await page.goBack();
       await expect(modal).toHaveCount(0);
       await expect(page.locator('[data-side="away"]')).toHaveAttribute(
