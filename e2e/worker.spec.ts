@@ -432,6 +432,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     ).toBe(404);
     expect((await mf.dispatchFetch(`${origin}/about`)).status).toBe(404);
     expect(calls).toHaveLength(0);
+    const queries = { people: 0, photos: 0 };
     page.on("pageerror", (e) => errors.push(e.message));
     await page.clock.setFixedTime(new Date(`${yesterday}T03:00:00Z`));
     await page.route("**/*", async (route) => {
@@ -464,25 +465,29 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
           { rank: "normal", mainsnak: { datavalue: { value } } },
         ];
         if (url.origin === "https://www.wikidata.org") {
-          if (!url.searchParams.get("titles")?.startsWith("Sample Player|"))
+          const name = url.searchParams.get("titles")?.split("|")[0];
+          if (name !== "Sample Player" && name !== "New Alexander-Washington")
             return route.abort();
+          queries.people++;
+          const hasPhoto = name === "Sample Player";
           return route.fulfill({
             headers,
             json: {
               entities: {
-                Q1: {
-                  sitelinks: { enwiki: { title: "Sample Player" } },
+                [hasPhoto ? "Q32860369" : "Q133066148"]: {
+                  sitelinks: { enwiki: { title: name } },
                   claims: {
                     P31: claim({ id: "Q5" }),
                     P106: claim({ id: "Q3665646" }),
                     P3647: claim("123"),
-                    P18: claim(file),
+                    P18: hasPhoto ? claim(file) : [],
                   },
                 },
               },
             },
           });
         }
+        queries.photos++;
         return route.fulfill({
           headers,
           json: {
@@ -1092,6 +1097,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     const modal = page.getByRole("dialog");
     for (const width of [320, 390, 768]) {
       await page.setViewportSize({ width, height: 700 });
+      const baseline = { ...queries };
       const open = page.locator('[data-player="1"]');
       const failed =
         width === 390
@@ -1214,6 +1220,25 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(bio).toContainText(/（[0-9]+歳）/);
       await expect(bio).toContainText("出生地Sample City & District <X>");
       await expect(bio).toContainText("出身国（SportAPI表記）USA");
+      await expect(bio).toContainText("2018年 1巡目 全体11位（CHA指名）");
+      await expect(
+        bio.getByRole("link", { name: "英語版Wikipedia寄稿者" }),
+      ).toHaveAttribute(
+        "href",
+        /^https:\/\/en\.wikipedia\.org\/w\/index\.php\?oldid=\d+$/,
+      );
+      await expect(
+        bio.getByRole("link", {
+          name: "ドラフトデータの CC BY-SA 4.0",
+          exact: true,
+        }),
+      ).toHaveAttribute(
+        "href",
+        "https://creativecommons.org/licenses/by-sa/4.0/",
+      );
+      expect(await bio.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+        true,
+      );
       await expect(lines).toHaveCount(8);
       await expect(lines.nth(2).getByRole("rowheader")).toContainText("欠場");
       if (width !== 390)
@@ -1274,6 +1299,14 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await added.press("Enter");
       await expect(modal).toContainText("成績は未配信です");
       await expect(modal).toHaveAccessibleName("New Alexander-Washington");
+      await expect(modal.locator(".bio")).toContainText(
+        "2026年 1巡目 全体16位（MEM指名）",
+      );
+      await expect(modal.locator("img")).toHaveCount(0);
+      expect(queries).toEqual({
+        people: baseline.people + 2,
+        photos: baseline.photos + 1,
+      });
       await expect(modal.locator(".bio")).not.toContainText(
         /生年月日|出生地|出身国|歳/,
       );
@@ -1287,6 +1320,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await page.locator('[data-side="away"]').tap();
       await page.locator('[data-player="3"]').tap();
       await expect(modal).toContainText("シーズン成績");
+      await expect(modal.locator(".bio")).not.toContainText("ドラフト");
       await page.goBack();
       await expect(modal).toHaveCount(0);
       await expect(page.locator('[data-side="away"]')).toHaveAttribute(
