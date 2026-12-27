@@ -66,25 +66,29 @@ export type Table = {
   west: Row[];
 };
 export type RosterPlayer = { id: number; name: string };
-export type Player = {
-  id: number | null;
-  name: string;
-  position: string | null;
-  starter: boolean | null;
-  dnp: boolean;
+type Line = {
   min: number | null;
   pts: number | null;
-  reb: number | null;
   ast: number | null;
+  reb: number | null;
+  oreb: number | null;
+  dreb: number | null;
+  blk: number | null;
+  stl: number | null;
+};
+export type GameLine = Line & {
+  dnp: boolean;
   fgm: number | null;
   fga: number | null;
   tpm: number | null;
   tpa: number | null;
   tov: number | null;
-  oreb: number | null;
-  dreb: number | null;
-  blk: number | null;
-  stl: number | null;
+};
+export type Player = GameLine & {
+  id: number | null;
+  name: string;
+  position: string | null;
+  starter: boolean | null;
 };
 export type Players = Record<Side, Player[]>;
 export function japan(date = new Date()) {
@@ -118,14 +122,6 @@ export const normalizedName = (name: string) =>
     .replace(/\s+/g, " ")
     .toLowerCase();
 
-type Line = {
-  min: number | null;
-  pts: number | null;
-  ast: number | null;
-  reb: number | null;
-  stl: number | null;
-  blk: number | null;
-};
 export type Profile = {
   id: number;
   name: string;
@@ -133,6 +129,9 @@ export type Profile = {
   jersey: string;
   position: string;
   age: number | null;
+  birthDate: string | null;
+  birthPlace: string;
+  country: string;
   height: number | null;
   weight: number | null;
   seasons: (Line & {
@@ -140,14 +139,14 @@ export type Profile = {
     stage: string;
     team: Code | null;
     games: number | null;
+    astTo: number | null;
     fg: number | null;
     three: number | null;
     ft: number | null;
   })[];
-  recent: (Line & {
+  recent: (GameLine & {
     day: string;
     opponent: Code | null;
     result: string;
-    dnp: boolean;
   })[];
 };

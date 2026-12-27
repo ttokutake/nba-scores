@@ -212,6 +212,30 @@ export function roster(raw: unknown, team: number) {
   }
   return { members: [...members.values()] };
 }
+function line(r: Obj) {
+  return {
+    min: num(r.minutes),
+    pts: num(r.pts),
+    ast: num(r.ast),
+    reb: num(r.reb),
+    oreb: num(r.oreb),
+    dreb: num(r.dreb),
+    blk: num(r.blk),
+    stl: num(r.stl),
+  };
+}
+function gameLine(r: Obj) {
+  return {
+    ...line(r),
+    dnp: !!r.dnp,
+    fgm: num(r.fgm),
+    fga: num(r.fga),
+    tpm: num(r.tpm),
+    tpa: num(r.tpa),
+    tov: num(r.tov),
+  };
+}
+
 export function players(raw: unknown, game: number): Players {
   const r = payload(raw);
   const match = obj(r.game);
@@ -229,20 +253,7 @@ export function players(raw: unknown, game: number): Players {
         name: str(obj(p.player).name),
         position: str(obj(p.player).position).trim() || null,
         starter: typeof p.starter === "boolean" ? p.starter : null,
-        dnp: !!p.dnp,
-        min: num(p.minutes),
-        pts: num(p.pts),
-        reb: num(p.reb),
-        ast: num(p.ast),
-        fgm: num(p.fgm),
-        fga: num(p.fga),
-        tpm: num(p.tpm),
-        tpa: num(p.tpa),
-        tov: num(p.tov),
-        oreb: num(p.oreb),
-        dreb: num(p.dreb),
-        blk: num(p.blk),
-        stl: num(p.stl),
+        ...gameLine(p),
       }));
   return { home: side(data.home), away: side(data.away) };
 }
@@ -296,6 +307,15 @@ function knownTeam(value: unknown) {
   return codes.find((c) => teamIds[c] === team.id) ?? null;
 }
 
+// Use one season/team/stage throughout. Never average game ratios or mix totals with averages.
+function seasonRatio(row: Obj) {
+  const totals = row.totals as Obj | undefined;
+  const useTotals = num(totals?.ast) !== null && num(totals?.tov) !== null;
+  const ast = num(useTotals ? totals?.ast : row.ast);
+  const tov = num(useTotals ? totals?.tov : row.tov);
+  return ast !== null && ast >= 0 && tov !== null && tov > 0 ? ast / tov : null;
+}
+
 export function profile(raw: unknown, playerId: number): Profile {
   const p = obj(payload(raw).data);
   if (p.id !== playerId || !str(p.name).trim()) throw Error("player");
@@ -315,14 +335,6 @@ export function profile(raw: unknown, playerId: number): Profile {
   }
   const rows = (v: unknown): Obj[] =>
     Array.isArray(v) ? v.filter((r) => r && typeof r === "object") : [];
-  const line = (r: Obj) => ({
-    min: num(r.minutes),
-    pts: num(r.pts),
-    ast: num(r.ast),
-    reb: num(r.reb),
-    stl: num(r.stl),
-    blk: num(r.blk),
-  });
   const seasons = rows(p.seasons)
     .flatMap((r) => {
       const season = str(r.season);
@@ -338,6 +350,7 @@ export function profile(raw: unknown, playerId: number): Profile {
           stage: str(r.stage),
           team: knownTeam(r.team),
           games: num(r.games),
+          astTo: seasonRatio(r),
           fg: num(r.fg_pct),
           three: num(r.tp_pct),
           ft: num(r.ft_pct),
@@ -357,11 +370,10 @@ export function profile(raw: unknown, playerId: number): Profile {
       const day = japan(new Date(start)).slice(0, 10);
       return [
         {
-          ...line(r),
+          ...gameLine(r),
           day,
           opponent: knownTeam(r.opponent),
           result: r.result === "W" || r.result === "L" ? r.result : "",
-          dnp: !!r.dnp,
         },
       ];
     })
@@ -373,6 +385,9 @@ export function profile(raw: unknown, playerId: number): Profile {
     jersey: typeof p.jersey === "number" ? String(p.jersey) : str(p.jersey),
     position: str(p.position),
     age,
+    birthDate: age === null ? null : birth,
+    birthPlace: str(p.birth_place).trim(),
+    country: str(p.country).trim(),
     height: num(p.height_cm),
     weight: num(p.weight_kg),
     seasons,

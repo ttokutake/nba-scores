@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test, vi } from "vitest";
-import { games, players, standings } from "../server/adapter.ts";
+import { games, players, profile, standings } from "../server/adapter.ts";
 import { type Budget, Gateway, memoryGateway } from "../server/api.ts";
 import worker, { Scores } from "../server/worker.ts";
 import { codes, japan, shift } from "../src/model.ts";
@@ -644,6 +644,92 @@ test("short provider freshness and storage prohibitions apply to both layers", a
   assert.equal((await read()).headers.get("X-Reuse-Seconds"), "30");
 });
 
+test("profiles keep stage and team splits, percentages and AST/TO from the same sample", () => {
+  const base = {
+    season: "2025-26",
+    league: { slug: "nba" },
+    stage: "regular",
+    team: { id: 31 },
+    games: 10,
+    ast: 5.2,
+    tov: 1.5,
+  };
+  const data = profile(
+    {
+      success: true,
+      data: {
+        id: 1,
+        name: "Sample",
+        seasons: [
+          {
+            ...base,
+            totals: { ast: 52, tov: 15 },
+            fg_pct: 53.7,
+            tp_pct: 0,
+            oreb: 0,
+            dreb: 3.1,
+          },
+          { ...base, team: { id: 12 }, totals: { ast: 51 }, tov: 2 },
+          { ...base, stage: "playoffs", games: 2, totals: { ast: 9, tov: 0 } },
+          { ...base, season: "2026-27", stage: undefined, ast: 0 },
+          { ...base, tov: undefined },
+        ],
+        last_games: [
+          {
+            start: "2026-12-26T18:00:00Z",
+            league_id: 1,
+            fgm: 0,
+            fga: 0,
+            tpm: 0,
+            tpa: 0,
+            ast: 2,
+            reb: 7,
+          },
+          {
+            start: "2026-12-25T18:00:00Z",
+            league_id: 1,
+            dnp: "Out",
+            tov: 0,
+            oreb: 1,
+            dreb: 2,
+          },
+        ],
+      },
+    },
+    1,
+  );
+  assert.deepEqual(
+    data.seasons.map((r) => [r.stage, r.team, r.astTo]),
+    [
+      ["", "POR", 0],
+      ["regular", "POR", 52 / 15],
+      ["regular", "MIN", 2.6],
+      ["playoffs", "POR", null],
+      ["regular", "POR", null],
+    ],
+  );
+  const row = data.seasons[1];
+  assert.deepEqual(
+    [row.fg, row.three, row.ft, row.oreb, row.dreb],
+    [53.7, 0, null, 0, 3.1],
+  );
+  const [played, out] = data.recent;
+  assert.deepEqual(
+    [
+      played.day,
+      played.fgm,
+      played.fga,
+      played.tpm,
+      played.tpa,
+      played.tov,
+      played.oreb,
+      played.dreb,
+    ],
+    ["2026-12-27", 0, 0, 0, 0, null, null, null],
+  );
+  assert.deepEqual([out.dnp, out.tov, out.oreb, out.dreb], [true, 0, 1, 2]);
+});
+
 test("profiles require an NBA record, share pending work, honor expiry and never expose raw details", async () => {
   let calls = 0;
   const gateway = memoryGateway(async (url) => {
@@ -665,8 +751,11 @@ test("profiles require an NBA record, share pending work, honor expiry and never
         data: [{ id: 43, team_id: 1, name: "Another" }],
       });
     calls++;
-    const id = Number(String(url).split("/").at(-1));
-    assert.equal(url, `https://sportapi.ai/api/basketball/players/${id}`);
+    const id = Number(new URL(String(url)).pathname.split("/").at(-1));
+    assert.equal(
+      url,
+      `https://sportapi.ai/api/basketball/players/${id}?stage=all`,
+    );
     return Response.json(
       {
         success: true,
@@ -675,6 +764,8 @@ test("profiles require an NBA record, share pending work, honor expiry and never
           name: "Sample",
           jersey: 0,
           birth_date: "2000-12-27",
+          birth_place: " Portland ",
+          country: "USA",
           private: "hidden",
           seasons: [
             { season: "2025-26", league: { slug: "nba" }, games: 25, ast: 0 },
@@ -720,6 +811,9 @@ test("profiles require an NBA record, share pending work, honor expiry and never
   assert.equal(second.status, 200);
   const { data } = await first.json();
   assert.equal(data.age, 25);
+  assert.equal(data.birthDate, "2000-12-27");
+  assert.equal(data.birthPlace, "Portland");
+  assert.equal(data.country, "USA");
   assert.equal(data.jersey, "0");
   assert.equal(data.seasons.length, 2);
   assert.equal(data.seasons[0].team, "OKC");
@@ -729,7 +823,10 @@ test("profiles require an NBA record, share pending work, honor expiry and never
   assert.equal(data.recent[0].opponent, "WSH");
   assert.equal(data.recent[0].pts, 0);
   assert.equal(data.recent[0].ast, null);
-  assert.doesNotMatch(JSON.stringify(data), /birth|hidden|private/);
+  assert.doesNotMatch(
+    JSON.stringify(data),
+    /birth_date|birth_place|hidden|private/,
+  );
   await get("42");
   assert.equal(calls, 1);
   vi.setSystemTime(Date.now() + 30000);
