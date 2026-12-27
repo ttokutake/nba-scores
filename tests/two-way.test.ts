@@ -27,7 +27,10 @@ function mock() {
     new TwoWay(storage, async (url) => {
       config.calls++;
       if (config.fail) throw Error("offline");
-      if (String(url).includes("api.github.com"))
+      if (
+        url ===
+        "https://api.github.com/repos/sportsdataverse/sportsdataverse-data/releases/tags/nba_stats_rosters"
+      )
         return Response.json({
           assets: [
             {
@@ -40,6 +43,11 @@ function mock() {
             },
           ],
         });
+      if (
+        url !==
+        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nba_stats_rosters/rosters_2027.csv"
+      )
+        throw Error("unexpected request");
       return new Response(config.csv);
     });
   return { config, start, saved: () => JSON.stringify(entry) };
