@@ -91,10 +91,8 @@ export function playerInfo(
         normalizedName(name)
     );
   });
-  const file =
-    original.length === 1
-      ? portraitFile(name, original[0][1].claims.P18)
-      : undefined;
+  const files =
+    original.length === 1 ? portraitFiles(name, original[0][1].claims.P18) : [];
   const matches = qualified
     ? candidates.filter(
         ([id, item]) =>
@@ -103,7 +101,7 @@ export function playerInfo(
       )
     : original;
   if (matches.length !== 1)
-    return file ? { file, draft: undefined } : undefined;
+    return files.length ? { files, draft: undefined } : undefined;
   const [id, { claims }] = matches[0];
   const dates = (claims.P569 ?? []).flatMap((c) => {
     const value = c.mainsnak.datavalue?.value;
@@ -120,16 +118,17 @@ export function playerInfo(
     (!birthDate || dates.every((date) => date === birthDate))
       ? draftPick(id)
       : undefined;
-  return { file, draft };
+  return { files, draft };
 }
-function portraitFile(name: string, images?: Claim[]) {
+function portraitFiles(name: string, images?: Claim[]) {
   const key = simplify(name);
-  if (!key.includes(" ")) return;
+  if (!key.includes(" ")) return [];
   const files = (images ?? [])
     .filter((c) => c.rank !== "deprecated")
     .sort(
       (a, b) => Number(b.rank === "preferred") - Number(a.rank === "preferred"),
     );
+  const candidates = new Set<string>();
   for (const c of files) {
     const file = c.mainsnak.datavalue?.value;
     if (
@@ -137,8 +136,10 @@ function portraitFile(name: string, images?: Claim[]) {
       /^[^|/\\<>]{1,200}\.(?:jpe?g|png|webp)$/i.test(file) &&
       simplify(file).startsWith(`${key} `)
     )
-      return file;
+      candidates.add(file);
+    if (candidates.size === 3) break;
   }
+  return [...candidates];
 }
 type Info = {
   thumburl: string;
@@ -208,21 +209,50 @@ export async function wikiPlayer(
   if (!data?.entities) return;
   return playerInfo(name, data.entities, birthDate);
 }
-export async function portrait(file: string, signal: AbortSignal) {
+// Upload timestamps can refer to a later crop. Compare only reliable capture dates.
+function captured(info: Info) {
+  const day = info.extmetadata.DateTimeOriginal?.value?.match(
+    /^\d{4}-\d{2}-\d{2}(?= |T|$)/,
+  )?.[0];
+  if (!day) return;
+  const time = Date.parse(day);
+  if (time <= Date.now() && new Date(time).toISOString().startsWith(day))
+    return day;
+}
+export async function portrait(files: string[], signal: AbortSignal) {
   const result = await query(
     commons,
     {
       action: "query",
-      titles: `File:${file}`,
+      titles: files.map((file) => `File:${file}`).join("|"),
       prop: "imageinfo",
       iiprop: "url|extmetadata",
       iiextmetadatafilter:
-        "LicenseShortName|LicenseUrl|Artist|Attribution|Restrictions",
+        "LicenseShortName|LicenseUrl|Artist|Attribution|Restrictions" +
+        (files.length > 1 ? "|DateTimeOriginal" : ""),
       iiurlwidth: "250",
     },
     signal,
   );
-  const page = result?.query?.pages?.[0];
-  if (page?.title !== `File:${file}` || !page.imageinfo?.[0]) return;
-  return credit(file, page.imageinfo[0]);
+  const pages: { title: string; imageinfo?: Info[] }[] =
+    result?.query?.pages ?? [];
+  let best: ReturnType<typeof credit>;
+  let date: string | undefined;
+  for (const file of files) {
+    const info = pages.find((page) => page.title === `File:${file}`)
+      ?.imageinfo?.[0];
+    if (!info) continue;
+    try {
+      const photo = credit(file, info);
+      if (!photo) continue;
+      const day = captured(info);
+      if (!best || (date && day && day > date)) {
+        best = photo;
+        date = day;
+      }
+    } catch {
+      // An invalid candidate must not displace a verified photo.
+    }
+  }
+  return best;
 }
