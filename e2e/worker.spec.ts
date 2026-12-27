@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import { codes, japan, shift } from "../src/model.ts";
 
 const require = createRequire(import.meta.url);
@@ -45,37 +45,48 @@ function fixture(path: string, rosterChanged: boolean) {
       })),
     };
   }
-  if (path === "players/100")
-    return {
-      success: true,
-      data: { id: 100, name: "New Alexander-Washington" },
-    };
-  if (path === "players/1" || path === "players/3")
+  if (path === "players/100?stage=all")
     return {
       success: true,
       data: {
-        id: path === "players/1" ? 1 : 3,
-        name: path === "players/1" ? "Sample Player" : "Sample B",
+        id: 100,
+        name: "New Alexander-Washington",
+        birth_date: "1999-02-29",
+        birth_place: " ",
+        country: null,
+      },
+    };
+  if (path === "players/1?stage=all" || path === "players/3?stage=all")
+    return {
+      success: true,
+      data: {
+        id: path === "players/1?stage=all" ? 1 : 3,
+        name: path === "players/1?stage=all" ? "Sample Player" : "Sample B",
         team: { id: 31 },
         jersey: "00",
         position: "PG",
         height_cm: 191,
         weight_kg: 88,
         birth_date: "1999-01-01",
-        seasons: ["2026-27", "2025-26"].map((season) => ({
+        birth_place: "Sample City & District <X>",
+        country: "USA",
+        seasons: ["2026-27", "2025-26", "2025-26"].map((season, i) => ({
           season,
-          stage: "regular",
+          stage: i === 2 ? "playoffs" : "regular",
           team: { id: 31 },
           league: { slug: "nba" },
-          games: 34,
+          games: i === 2 ? 6 : 34,
           minutes: 29.3,
           pts: 17.2,
           ast: 8.1,
           reb: 4.5,
           stl: 1.2,
           blk: 0,
-          fg_pct: 54.1,
-          tp_pct: 38.7,
+          oreb: 0,
+          dreb: 4.5,
+          tov: i === 2 ? 0 : 2.1,
+          fg_pct: i === 2 ? 100 : 54.1,
+          tp_pct: i === 2 ? null : 38.7,
           ft_pct: 90,
         })),
         last_games: Array.from({ length: 8 }, (_, i) => ({
@@ -86,8 +97,19 @@ function fixture(path: string, rosterChanged: boolean) {
           dnp: i === 2 ? "Out" : null,
           minutes: 37,
           pts: 0,
-          ast: 10,
+          ast: i === 1 ? 0 : 10,
           reb: 4,
+          ...(i === 3
+            ? {}
+            : {
+                fgm: i === 1 ? 0 : 12,
+                fga: i === 1 ? 0 : 22,
+                tpm: i === 1 ? 1 : 0,
+                tpa: i === 1 ? 1 : 3,
+                tov: i === 1 ? 0 : 2,
+                oreb: 1,
+                dreb: 3,
+              }),
           stl: 2,
           blk: 0,
         })),
@@ -217,6 +239,39 @@ function fixture(path: string, rosterChanged: boolean) {
     };
   }
   return null;
+}
+
+async function checkAlignment(rows: Locator, first: number) {
+  for (const column of [first, first + 1, first + 2]) {
+    const spreads = await rows
+      .locator(`td:nth-child(${column})`)
+      .evaluateAll((cells) => {
+        const positions = new Map<string, number[]>();
+        for (const cell of cells) {
+          const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+          const range = document.createRange();
+          while (walker.nextNode()) {
+            const node = walker.currentNode;
+            for (const [i, char] of Array.from(
+              node.textContent ?? "",
+            ).entries()) {
+              if (!"|%".includes(char)) continue;
+              range.setStart(node, i);
+              range.setEnd(node, i + 1);
+              const xs = positions.get(char) ?? [];
+              xs.push(range.getBoundingClientRect().left);
+              positions.set(char, xs);
+            }
+          }
+        }
+        return Array.from(
+          positions.values(),
+          (xs) => Math.max(...xs) - Math.min(...xs),
+        );
+      });
+    expect(spreads).toHaveLength(column === first + 2 ? 1 : 2);
+    expect(Math.max(...spreads)).toBeLessThan(1);
+  }
 }
 
 test("実 Worker で公開ホスト、配信物、試合、順位、エラーを検証する", async ({
@@ -760,39 +815,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
           }),
         ),
       ).toBe(true);
-      for (const column of [7, 8, 9]) {
-        const spreads = await rows
-          .locator(`td:nth-child(${column})`)
-          .evaluateAll((cells) => {
-            const positions = new Map<string, number[]>();
-            for (const cell of cells) {
-              const walker = document.createTreeWalker(
-                cell,
-                NodeFilter.SHOW_TEXT,
-              );
-              const range = document.createRange();
-              while (walker.nextNode()) {
-                const node = walker.currentNode;
-                for (const [i, char] of Array.from(
-                  node.textContent ?? "",
-                ).entries()) {
-                  if (!"|%".includes(char)) continue;
-                  range.setStart(node, i);
-                  range.setEnd(node, i + 1);
-                  const xs = positions.get(char) ?? [];
-                  xs.push(range.getBoundingClientRect().left);
-                  positions.set(char, xs);
-                }
-              }
-            }
-            return Array.from(
-              positions.values(),
-              (xs) => Math.max(...xs) - Math.min(...xs),
-            );
-          });
-        expect(spreads).toHaveLength(column === 9 ? 1 : 2);
-        expect(Math.max(...spreads)).toBeLessThan(1);
-      }
+      await checkAlignment(rows, 7);
       await fits();
       const scroll = main.getByRole("region", {
         name: "選手成績の横スクロール",
@@ -1077,17 +1100,163 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await open.tap();
       await failed;
       await expect(modal).toHaveAccessibleName("Sample Player");
-      await expect(modal.locator("article")).toHaveCount(2);
+      const seasons = modal.getByRole("table", {
+        name: "シーズン成績 1試合平均",
+      });
+      const recent = modal.getByRole("table", { name: "直近の試合" });
+      const columns = [
+        "MIN",
+        "PTS",
+        "AST",
+        "REB",
+        "FG%",
+        "3P%",
+        "AST/TO",
+        "ORB",
+        "DRB",
+        "BLK",
+        "STL",
+      ];
+      await expect(seasons.locator("thead th")).toHaveText([
+        "シーズン",
+        "区分",
+        "GP",
+        ...columns,
+        "FT%",
+      ]);
+      await expect(recent.locator("thead th")).toHaveText(["対戦", ...columns]);
+      const splits = seasons.locator("tbody tr");
+      await expect(splits).toHaveCount(3);
+      await expect(
+        splits.last().getByRole("cell", { name: "プレーオフ" }),
+      ).toBeVisible();
+      await expect(
+        splits.first().getByRole("cell", { name: "レギュラーシーズン" }),
+      ).toBeVisible();
+      await expect(splits.first().locator("td")).toHaveText([
+        "RS",
+        "34",
+        "29.3",
+        "17.2",
+        "8.1",
+        "4.5",
+        "54.1%",
+        "38.7%",
+        "3.9",
+        "0.0",
+        "4.5",
+        "0.0",
+        "1.2",
+        "90.0%",
+      ]);
+      await expect(splits.last().locator("td")).toHaveText([
+        "PO",
+        "6",
+        "29.3",
+        "17.2",
+        "8.1",
+        "4.5",
+        "100.0%",
+        "–",
+        "–",
+        "0.0",
+        "4.5",
+        "0.0",
+        "1.2",
+        "90.0%",
+      ]);
+      const lines = recent.locator("tbody tr");
+      await expect(lines.first().locator("th")).toContainText("12/26");
+      await expect(lines.first().locator("th")).toContainText("MIN W");
+      await expect(lines.first().locator("td")).toHaveText([
+        "37",
+        "0",
+        "10",
+        "4",
+        "12/22 | 55%",
+        "0/3 | 0%",
+        "10/2 | 5.0",
+        "1",
+        "3",
+        "0",
+        "2",
+      ]);
+      await expect(lines.nth(1).locator(".ratio")).toHaveText([
+        "0/0 | 0%",
+        "1/1 | 100%",
+        "0/0 | –",
+      ]);
+      await expect(lines.nth(2).locator("td")).toHaveText(Array(11).fill("-"));
+      await expect(lines.nth(3).locator("td")).toHaveText([
+        "37",
+        "0",
+        "10",
+        "4",
+        "–",
+        "–",
+        "10/– | –",
+        "–",
+        "–",
+        "0",
+        "2",
+      ]);
+      await checkAlignment(lines, 6);
       await expect(modal).toContainText("#00");
       await expect(modal).toContainText("191cm");
-      await expect(modal.locator(".recent tbody tr")).toHaveCount(8);
-      await expect(modal.locator(".recent")).toContainText("欠場");
+      const bio = modal.locator(".bio");
+      await expect(bio.locator('time[datetime="1999-01-01"]')).toHaveText(
+        "1999/01/01",
+      );
+      await expect(bio).toContainText(/（[0-9]+歳）/);
+      await expect(bio).toContainText("出生地Sample City & District <X>");
+      await expect(bio).toContainText("出身国（SportAPI表記）USA");
+      await expect(lines).toHaveCount(8);
+      await expect(lines.nth(2).getByRole("rowheader")).toContainText("欠場");
       if (width !== 390)
         await expect(modal.locator("figcaption")).toContainText("CC BY-SA 4.0");
       else await expect(modal.locator("img")).toHaveCount(0);
       expect(
         await modal.evaluate((el) => el.scrollWidth <= el.clientWidth),
       ).toBe(true);
+      for (const table of [seasons, recent]) {
+        const region = table.locator("..");
+        await expect(region).toHaveAccessibleName(/横スクロール/);
+        await region.focus();
+        const layout = await table.evaluate((t) => {
+          const scroll = t.parentElement;
+          const pinned = [
+            ...t.querySelectorAll(
+              "tbody tr:first-child th, .seasons tbody tr:first-child td:nth-child(2)",
+            ),
+          ];
+          const lastPinned = pinned.at(-1);
+          const lastHeader = t.querySelector("thead th:last-child");
+          if (!scroll || !lastPinned || !lastHeader)
+            throw Error("Missing profile columns");
+          const left = pinned.map((cell) => cell.getBoundingClientRect().left);
+          scroll.scrollLeft = scroll.scrollWidth;
+          const end = lastHeader.getBoundingClientRect();
+          const box = scroll.getBoundingClientRect();
+          return {
+            scrolled: scroll.scrollLeft > 0,
+            fixed: pinned.every(
+              (cell, i) => cell.getBoundingClientRect().left === left[i],
+            ),
+            endVisible:
+              end.right <= box.right &&
+              end.left > lastPinned.getBoundingClientRect().right,
+            overflow: [...t.querySelectorAll("th,td")]
+              .filter((c) => c.scrollWidth > c.clientWidth)
+              .map((c) => c.textContent),
+          };
+        });
+        expect(layout).toEqual({
+          scrolled: true,
+          fixed: true,
+          endVisible: true,
+          overflow: [],
+        });
+      }
       await page.goBack();
       await expect(modal).toHaveCount(0);
       const added = page.locator('[data-player="100"]');
@@ -1101,6 +1270,9 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await added.press("Enter");
       await expect(modal).toContainText("成績は未配信です");
       await expect(modal).toHaveAccessibleName("New Alexander-Washington");
+      await expect(modal.locator(".bio")).not.toContainText(
+        /生年月日|出生地|出身国|歳/,
+      );
       expect(
         await modal.evaluate((el) => el.scrollWidth <= el.clientWidth),
       ).toBe(true);
@@ -1127,7 +1299,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     await expect(modal).toHaveCount(0);
     expect(
       calls.filter((url) => url.startsWith(`${upstream}players/`)),
-    ).toEqual([1, 100, 3, 2].map((n) => `${upstream}players/${n}`));
+    ).toEqual([1, 100, 3, 2].map((n) => `${upstream}players/${n}?stage=all`));
 
     // Keep the game and its tab cache open while the shared object restarts.
     await page.reload();
@@ -1170,7 +1342,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await retry.tap();
       await expect(modal).toContainText(expected);
       const paths = [datePath(0), source];
-      if (!rosterChanged) paths.push(`players/${id}`);
+      if (!rosterChanged) paths.push(`players/${id}?stage=all`);
       expect(calls).toEqual(paths.map((path) => upstream + path));
       await page.goBack();
       await expect(modal).toHaveCount(0);

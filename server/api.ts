@@ -50,7 +50,7 @@ function route(path: string, eligible: Map<number, Fixture>) {
   if (player) {
     const playerId = Number(player);
     return {
-      path: `players/${player}`,
+      path: `players/${player}?stage=all`,
       parse: (data: unknown) => profile(data, playerId),
       playerId,
       ttl: 3600,

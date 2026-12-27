@@ -3,6 +3,7 @@ import {
   codes,
   dateRange,
   type Game,
+  type GameLine,
   japan,
   normalizedName,
   type Player,
@@ -98,16 +99,17 @@ function combinedStat(a: number | null, b: number | null, percent = false) {
   }
   return { fraction: `${stat(a)}/${stat(b)}`, result };
 }
-function ratios(p: Player) {
+const ratioKeys = ["fg", "three", "at"];
+function ratios(p: GameLine) {
   return [
     combinedStat(p.fgm, p.fga, true),
     combinedStat(p.tpm, p.tpa, true),
     combinedStat(p.ast, p.tov),
   ];
 }
-function sizeRatios(stats: HTMLElement, players: Player[]) {
+function sizeRatios(stats: HTMLElement, players: GameLine[]) {
   const rows = players.filter((p) => !p.dnp).map(ratios);
-  for (const [i, key] of ["fg", "three", "at"].entries()) {
+  for (const [i, key] of ratioKeys.entries()) {
     let fraction = "";
     let result = "–";
     for (const row of rows) {
@@ -144,6 +146,61 @@ function playerName(p: Pick<Player, "id" | "name">) {
     ? `<button class="player-name" data-player="${p.id}" aria-haspopup="dialog">${name}</button>`
     : name || "–";
 }
+function statHeaders(season = false) {
+  const shooting = season ? "成功率" : "成功数／試投数と成功率";
+  return `<th>MIN</th><th>PTS</th><th>AST</th><th>REB</th>
+    <th aria-label="FG% ${shooting}">FG%</th><th aria-label="3P% ${shooting}">3P%</th>
+    <th aria-label="AST/TO ${season ? "アシストとターンオーバーの比率" : "アシスト数／ターンオーバー数と比率"}">AST/TO</th>
+    <th aria-label="ORB オフェンスリバウンド">ORB</th><th aria-label="DRB ディフェンスリバウンド">DRB</th><th aria-label="BLK ブロック">BLK</th><th aria-label="STL スティール">STL</th>`;
+}
+function gameColumns(before: number) {
+  return `<colgroup><col span="${before}"><col class="fg"><col class="three"><col class="at"><col span="4"></colgroup>`;
+}
+function gameCells(r: GameLine) {
+  const values = [
+    r.min,
+    r.pts,
+    r.ast,
+    r.reb,
+    ...ratios(r).map((value, i) =>
+      value
+        ? `<span class="ratio ${ratioKeys[i]}"><span>${value.fraction}</span> | <span>${value.result}</span></span>`
+        : "–",
+    ),
+    r.oreb,
+    r.dreb,
+    r.blk,
+    r.stl,
+  ];
+  return values
+    .map((value) => `<td>${r.dnp ? "-" : (value ?? "–")}</td>`)
+    .join("");
+}
+function seasonRow(r: Profile["seasons"][number]) {
+  const stages: Record<string, [string, string]> = {
+    regular: ["RS", "レギュラーシーズン"],
+    playoffs: ["PO", "プレーオフ"],
+    preseason: ["PRE", "プレシーズン"],
+  };
+  const [stage, label] = Object.hasOwn(stages, r.stage)
+    ? stages[r.stage]
+    : ["–", "区分不明"];
+  const decimal = (n: number | null) =>
+    n == null ? "–" : (Math.round(n * 10) / 10).toFixed(1);
+  const pct = (n: number | null) => (n == null ? "–" : `${decimal(n)}%`);
+  const cells = [
+    stat(r.games),
+    ...[r.min, r.pts, r.ast, r.reb].map(decimal),
+    pct(r.fg),
+    pct(r.three),
+    decimal(r.astTo),
+    ...[r.oreb, r.dreb, r.blk, r.stl].map(decimal),
+    pct(r.ft),
+  ]
+    .map((value) => `<td>${value}</td>`)
+    .join("");
+  return `<tr><th scope="row">${esc(r.season)}${r.team ? `<small>${r.team}</small>` : ""}</th><td aria-label="${label}">${stage}</td>${cells}</tr>`;
+}
 function profileContent(p: Profile) {
   const basic = [
     p.team ? teams[p.team] : "",
@@ -153,58 +210,35 @@ function profileContent(p: Profile) {
     .filter(Boolean)
     .map(esc)
     .join(" · ");
-  const bio = [
-    p.height ? `${p.height}cm` : "",
-    p.weight ? `${p.weight}kg` : "",
-    p.age ? `${p.age}歳` : "",
-  ]
+  const bio = [p.height ? `${p.height}cm` : "", p.weight ? `${p.weight}kg` : ""]
     .filter(Boolean)
     .join(" / ");
-  const stages: Record<string, string> = {
-    regular: "レギュラー",
-    playoffs: "プレーオフ",
-    preseason: "プレシーズン",
-  };
-  const columns =
-    "<th>MIN</th><th>PTS</th><th>AST</th><th>REB</th><th>STL</th><th>BLK</th>";
-  const cells = (
-    r: Profile["recent"][number] | Profile["seasons"][number],
-    avg = false,
-  ) =>
-    [r.min, r.pts, r.ast, r.reb, r.stl, r.blk]
-      .map((n) => `<td>${avg && n !== null ? n.toFixed(1) : stat(n)}</td>`)
-      .join("");
-  const seasons = p.seasons
-    .map((r) => {
-      const title = [
-        r.season,
-        r.team,
-        Object.hasOwn(stages, r.stage) ? stages[r.stage] : r.stage,
-        r.games !== null ? `${r.games}試合` : "",
-      ]
-        .filter(Boolean)
-        .map((s) => esc(String(s)))
-        .join(" · ");
-      const shooting = [
-        ["FG", r.fg],
-        ["3P", r.three],
-        ["FT", r.ft],
-      ]
-        .map(([k, n]) => (typeof n === "number" ? `${k} ${n.toFixed(1)}%` : ""))
-        .filter(Boolean)
-        .join("　");
-      return `<article><h3>${title}</h3><table aria-label="${title} 1試合平均"><thead><tr>${columns}</tr></thead><tbody><tr>${cells(r, true)}</tr></tbody></table>${shooting ? `<small>${shooting}</small>` : ""}</article>`;
-    })
-    .join("");
+  const seasons = p.seasons.map(seasonRow).join("");
   const recent = p.recent
     .map(
       (r) =>
-        `<tr><th><time datetime="${r.day}">${r.day.slice(5).replace("-", "/")}</time><br>${r.opponent ?? "–"} ${r.result}</th>${r.dnp ? '<td colspan="6">欠場</td>' : cells(r)}</tr>`,
+        `<tr><th scope="row"><time datetime="${r.day}" aria-label="${r.day}">${r.day.slice(5).replace("-", "/")}</time><small>${r.opponent ?? "–"} ${r.result}${r.dnp ? " 欠場" : ""}</small></th>${gameCells(r)}</tr>`,
     )
     .join("");
-  return `<div class="bio"><div>${basic ? `<b>${basic}</b>` : ""}${bio ? `<p>${bio}</p>` : ""}</div></div>
- ${seasons ? `<h2>シーズン成績 <small>1試合平均</small></h2>${seasons}` : ""}
- ${recent ? `<h2>直近の試合</h2><table class="recent"><thead><tr><th>対戦</th>${columns}</tr></thead><tbody>${recent}</tbody></table>` : ""}
+  return `<div class="bio"><div>${basic ? `<b>${basic}</b>` : ""}${bio ? `<p>${bio}</p>` : ""}
+ ${p.birthDate ? `<p><small>生年月日</small><time datetime="${esc(p.birthDate)}">${esc(p.birthDate.replaceAll("-", "/"))}</time>（${p.age}歳）</p>` : ""}
+ ${p.birthPlace ? `<p><small>出生地</small>${esc(p.birthPlace)}</p>` : ""}
+ ${p.country ? `<p><small>出身国（SportAPI表記）</small>${esc(p.country)}</p>` : ""}
+ </div></div>
+ ${
+   seasons
+     ? `<h2>シーズン成績 <small>1試合平均</small></h2>
+ <div class="profile-scroll" role="region" tabindex="0" aria-label="シーズン成績の横スクロール">
+ <table class="seasons" aria-label="シーズン成績 1試合平均"><thead><tr><th>シーズン</th><th>区分</th><th aria-label="GP 出場試合数">GP</th>${statHeaders(true)}<th aria-label="FT% フリースロー成功率">FT%</th></tr></thead><tbody>${seasons}</tbody></table></div>`
+     : ""
+ }
+ ${
+   recent
+     ? `<h2>直近の試合</h2>
+ <div class="profile-scroll" role="region" tabindex="0" aria-label="直近の試合の横スクロール">
+ <table class="players recent" aria-label="直近の試合">${gameColumns(5)}<thead><tr><th aria-label="日付と対戦相手・勝敗">対戦</th>${statHeaders()}</tr></thead><tbody>${recent}</tbody></table></div>`
+     : ""
+ }
  ${!seasons && !recent ? "<p>成績は未配信です。</p>" : ""}`;
 }
 const dialog = document.createElement("dialog");
@@ -277,6 +311,8 @@ function showProfile(button: HTMLButtonElement, recheck = false) {
       const p: Profile = response.data;
       if (!matches(p)) return unavailable("changed");
       content.innerHTML = profileContent(p);
+      const recent = content.querySelector<HTMLElement>(".recent");
+      if (recent) sizeRatios(recent, p.recent);
       portrait(p.name, AbortSignal.any([signal, AbortSignal.timeout(8000)]))
         .then((photo) => {
           if (!photo || signal.aborted) return;
@@ -325,33 +361,12 @@ function playerTable(box: Players) {
           : p.starter
             ? "先発"
             : "先発以外";
-      const values = [
-        esc(p.position ?? "—"),
-        p.min,
-        p.pts,
-        p.ast,
-        p.reb,
-        ...ratios(p).map((value) =>
-          value
-            ? `<span class="ratio"><span>${value.fraction}</span> | <span>${value.result}</span></span>`
-            : "–",
-        ),
-        p.oreb,
-        p.dreb,
-        p.blk,
-        p.stl,
-      ];
-      const cells = values
-        .map((v) => `<td>${p.dnp ? "-" : (v ?? "–")}</td>`)
-        .join("");
       return `<tr><th scope="row" aria-label="${name}（${status}）" class="${!p.dnp && p.starter ? "starter" : ""}">${playerName(p)}</th>
-        ${cells}</tr>`;
+        <td>${p.dnp ? "-" : esc(p.position ?? "—")}</td>${gameCells(p)}</tr>`;
     })
     .join("");
   return rows
-    ? `<table class="players" aria-label="選手成績"><colgroup><col span="6"><col class="fg"><col class="three"><col class="at"><col span="4"></colgroup><thead><tr><th>選手</th><th aria-label="POS ポジション">POS</th><th>MIN</th><th>PTS</th><th>AST</th><th>REB</th>
-      <th aria-label="FG% 成功数／試投数と成功率">FG%</th><th aria-label="3P% 成功数／試投数と成功率">3P%</th>
-      <th aria-label="AST/TO アシスト数／ターンオーバー数と比率">AST/TO</th><th aria-label="ORB オフェンスリバウンド">ORB</th><th aria-label="DRB ディフェンスリバウンド">DRB</th><th aria-label="BLK ブロック">BLK</th><th aria-label="STL スティール">STL</th></tr></thead><tbody>${rows}</tbody></table>`
+    ? `<table class="players" aria-label="選手成績">${gameColumns(6)}<thead><tr><th>選手</th><th aria-label="POS ポジション">POS</th>${statHeaders()}</tr></thead><tbody>${rows}</tbody></table>`
     : "<p>選手成績は未配信です。</p>";
 }
 function standings(t: Table) {

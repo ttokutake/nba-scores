@@ -361,7 +361,8 @@ tbody :is(td, th) {
     letter-spacing: normal;
   }
 }
-#stats:has(table) {
+#stats:has(table),
+.profile-scroll {
   isolation: isolate;
   border: 1px solid var(--line);
   --name-width: clamp(116px, 36vw, 184px);
@@ -370,14 +371,15 @@ tbody :is(td, th) {
   overscroll-behavior-x: contain;
   border-radius: 16px;
 }
-#stats:focus-visible {
+#stats:focus-visible,
+.profile-scroll:focus-visible {
   outline: 3px solid var(--blue);
 }
 .players {
   border: none;
   min-width: calc(
     var(--name-width) +
-    9 *
+    var(--stat-count, 9) *
     var(--stat-width) +
     var(--fg-width) +
     var(--three-width) +
@@ -411,22 +413,22 @@ tbody :is(td, th) {
   content: var(--fg-sample);
   visibility: hidden;
 }
-.players td:nth-child(8) .ratio::after {
+.ratio.three::after {
   content: var(--three-sample);
 }
-.players td:nth-child(9) .ratio {
+.ratio.at {
   grid-template-columns: auto auto auto;
   justify-content: center;
 }
-.players td:nth-child(9) .ratio > :first-child,
-.players td:nth-child(9) .ratio::before {
+.ratio.at > :first-child,
+.ratio.at::before {
   grid-area: 1 / 1;
 }
-.players td:nth-child(9) .ratio::before {
+.ratio.at::before {
   content: var(--at-fraction);
   visibility: hidden;
 }
-.players td:nth-child(9) .ratio::after {
+.ratio.at::after {
   content: var(--at-sample);
 }
 .players th:first-child {
