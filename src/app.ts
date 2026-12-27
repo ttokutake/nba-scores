@@ -224,7 +224,8 @@ function showProfile(button: HTMLButtonElement) {
   profileRequest?.abort();
   profileRequest = new AbortController();
   const { signal } = profileRequest;
-  dialog.innerHTML = `<header><h1 id="player-heading">${esc(name)}</h1><button aria-label="閉じる">×</button></header><div class="profile-content" aria-live="polite"><p role="status">読み込み中…</p></div>`;
+  dialog.innerHTML = `<header><h1 id="player-heading"></h1><button aria-label="閉じる">×</button></header><div class="profile-content" aria-live="polite"><p role="status">読み込み中…</p></div>`;
+  element("#player-heading").textContent = name;
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
   const content = element(".profile-content");
