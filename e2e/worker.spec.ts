@@ -342,6 +342,11 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       }
       if (url.origin !== origin) return route.abort();
       const r = await current.dispatchFetch(url.href);
+      if (url.pathname.endsWith("/roster/home") && r.ok) {
+        expect(r.headers.get("x-two-way-status")).toBe(
+          releaseAvailable ? "matched" : "release-503",
+        );
+      }
       let body = await r.text();
       if (
         url.pathname === games &&

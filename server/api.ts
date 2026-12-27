@@ -99,6 +99,7 @@ type Result = {
   body: unknown;
   retry?: number;
   reuseUntil?: number;
+  twoWayStatus?: () => string;
 };
 const error = (status: number, code: string, retry?: number): Result => ({
   status,
@@ -110,6 +111,8 @@ export function reply(result: Result) {
     "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
   });
+  if (result.twoWayStatus)
+    headers.set("X-Two-Way-Status", result.twoWayStatus());
   if (result.reuseUntil)
     headers.set(
       "X-Reuse-Seconds",
@@ -217,12 +220,20 @@ export class Gateway {
     const raw: unknown = await response.json();
     const body = target.parse(raw);
     let data: unknown = body;
-    if (this.twoWay && target.roster && "members" in body) {
+    let twoWayStatus: Result["twoWayStatus"];
+    const source = this.twoWay;
+    if (source && target.roster && "members" in body) {
       const code = codes.find((c) => teamIds[c] === target.roster);
       if (code) {
-        const labels = await this.twoWay
+        const labels = await source
           .forRoster(raw, code, target.roster)
           .catch(() => undefined);
+        twoWayStatus = () => {
+          const status = source.status();
+          if (status !== "ready") return status;
+          if (!labels) return "invalid-roster";
+          return labels() ? "matched" : "unmatched";
+        };
         if (labels)
           data = {
             ...body,
@@ -252,7 +263,11 @@ export class Gateway {
           });
       data = body.map(({ finalUpdate: _, ...game }) => game);
     }
-    const result: Result = { status: 200, body: { data, fetchedAt: japan() } };
+    const result: Result = {
+      status: 200,
+      body: { data, fetchedAt: japan() },
+      twoWayStatus,
+    };
     const policy = response.headers.get("Cache-Control") ?? "";
     const max = policy.match(/\bmax-age\s*=\s*"?(\d+)/i)?.[1];
     const shared = policy.match(/\bs-maxage\s*=\s*"?(\d+)/i)?.[1];

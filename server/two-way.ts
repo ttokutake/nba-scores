@@ -39,7 +39,31 @@ const source = "sportsdataverse/sportsdataverse-data/releases";
 const tag = "nba_stats_rosters";
 const storageKey = "two-way:names:v1";
 type Snapshot = { updated: number; keys: string[] };
-type Entry = { next: number; snapshot?: Snapshot };
+type Entry = { next: number; snapshot?: Snapshot; issue?: string };
+
+// Persist only these short diagnostic codes, never a URL, response body or exception.
+class SourceFailure extends Error {
+  readonly retryAt: number;
+  constructor(code: string, retryAt = 0) {
+    super(code);
+    this.retryAt = retryAt;
+  }
+}
+function checkResponse(
+  response: Response,
+  stage: "release" | "csv",
+  now: number,
+) {
+  if (response.ok) return;
+  const wait = response.headers.get("Retry-After") ?? "";
+  const retryAt = /^\d+$/.test(wait)
+    ? now + Number(wait) * 1000
+    : Date.parse(wait);
+  throw new SourceFailure(
+    `${stage}-${response.status}`,
+    Number.isFinite(retryAt) ? retryAt : 0,
+  );
+}
 export type TwoWayStore = {
   get(key: typeof storageKey): Promise<Entry | undefined>;
   put(key: typeof storageKey, value: Entry): Promise<void>;
@@ -119,8 +143,9 @@ async function download(fetcher: typeof fetch, now: number): Promise<Snapshot> {
     `https://api.github.com/repos/${source}/tags/${tag}`,
     { ...options, redirect: "manual" },
   );
-  if (!meta.ok) throw Error("release");
+  checkResponse(meta, "release", now);
   const release = await meta.json();
+  if (!Array.isArray(release?.assets)) throw new SourceFailure("metadata");
   const [asset, ...extra] = release.assets.filter(
     (a: { name: string }) => a.name === file,
   );
@@ -131,34 +156,38 @@ async function download(fetcher: typeof fetch, now: number): Promise<Snapshot> {
     typeof asset.updated_at !== "string" ||
     !Number.isFinite(updated) ||
     updated > now ||
-    now - updated >= 36 * hours ||
     !Number.isSafeInteger(asset.size) ||
     asset.size > 180000 ||
     asset.size <= 0
   )
-    throw Error("asset");
+    throw new SourceFailure("asset");
+  if (now - updated >= 36 * hours) throw new SourceFailure("stale");
   const response = await fetcher(
     `https://github.com/${source}/download/${tag}/${file}`,
     options,
   );
+  checkResponse(response, "csv", now);
   if (
-    !response.ok ||
     /no-store|no-cache|private/i.test(
       response.headers.get("cache-control") ?? "",
     )
   )
-    throw Error("download");
+    throw new SourceFailure("cache-policy");
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (
     bytes.length !== asset.size ||
     `sha256:${await digest(bytes)}` !== asset.digest
   )
-    throw Error("digest");
-  const keys = await indexRoster(
-    new TextDecoder("utf-8", { fatal: true }).decode(bytes),
-    season,
-  );
-  return { updated, keys };
+    throw new SourceFailure("digest");
+  try {
+    const keys = await indexRoster(
+      new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+      season,
+    );
+    return { updated, keys };
+  } catch {
+    throw new SourceFailure("schema");
+  }
 }
 
 export class TwoWay {
@@ -182,26 +211,45 @@ export class TwoWay {
   refresh() {
     if (this.entry && Date.now() < this.entry.next) return Promise.resolve();
     this.pending ??= this.update()
-      .catch(() => {})
+      .catch(() => {
+        this.entry = { next: Date.now() + hours, issue: "storage" };
+      })
       .finally(() => {
         this.pending = undefined;
       });
     return this.pending;
   }
+  status() {
+    if (this.pending) return "loading";
+    return (
+      this.entry?.issue ?? (this.entry?.snapshot ? "ready" : "unavailable")
+    );
+  }
   private async update() {
     const now = Date.now();
     const old = await this.store.get(storageKey);
-    if (old && old.next > now) {
+    // A legacy reservation with no snapshot or issue could hide a failure for 24 h.
+    if (old && old.next > now && (old.snapshot || old.issue)) {
       this.entry = old;
       return;
     }
-    // Reserve one daily attempt across cold starts, including a failed fetch.
-    const next = now + 24 * hours;
-    this.entry = { next };
-    await this.store.put(storageKey, { next });
-    const snapshot = await download(this.fetcher, now);
-    await this.store.put(storageKey, { next, snapshot });
-    this.entry = { next, snapshot };
+    // Survive eviction mid-download. Only success earns the full daily interval.
+    const next = now + (old?.issue ? 6 : 1) * hours;
+    this.entry = { next, issue: "interrupted" };
+    await this.store.put(storageKey, this.entry);
+    try {
+      const snapshot = await download(this.fetcher, now);
+      this.entry = {
+        next: Math.min(now + 24 * hours, snapshot.updated + 36 * hours),
+        snapshot,
+      };
+    } catch (err) {
+      this.entry =
+        err instanceof SourceFailure
+          ? { next: Math.max(next, err.retryAt), issue: err.message }
+          : { next, issue: "network" };
+    }
+    await this.store.put(storageKey, this.entry);
   }
   async forRoster(raw: unknown, team: Code, teamId: number) {
     const candidates = (
