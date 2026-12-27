@@ -118,7 +118,7 @@ html:has(dialog[open]) {
   background: white;
 }
 .seasons {
-  --season-width: 4.75rem;
+  --season-width: 5rem;
   table-layout: auto;
 }
 .seasons :is(th, td) {
