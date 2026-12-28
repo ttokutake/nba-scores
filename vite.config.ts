@@ -4,6 +4,7 @@ import { memoryGateway } from "./server/api.ts";
 // Only this Node middleware receives the server-side variable.
 export default defineConfig({
   envDir: false,
+  build: { manifest: true },
   server: {
     fs: {
       deny: [

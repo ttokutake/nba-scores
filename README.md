@@ -38,6 +38,7 @@ CHROMIUM_PATH=/usr/bin/chromium pnpm test:e2e
 
 - check は Biome、Knip のファイル検査、TypeScript、test は Vitest です。CI は Playwright の Chromium を用意するため CHROMIUM_PATH を省略します。
 - Wrangler 4.176.0 で HTML・JS・CSS を埋め込んだ Worker を生成し、配信用の `--no-bundle` でも内容が一致することを確認します。
+- Vite のマニフェストに載ったハッシュ付きのメイン JS・CSS と過年度成績 JS だけをブラウザで最長1年再利用します。HTML、API 応答、エラーは保存しません。
 - Playwright は配信ファイルをそのまま Miniflare の workerd で動かし、320・390・768px で試験します。上流は合成応答だけを使い、別ホストの拒否、キー未設定、日付操作、再起動後の試合詳細、順位表、上流エラーを確認します。
 
 ## データと無料枠
