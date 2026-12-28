@@ -249,3 +249,39 @@ test("batched photo selection honors capture date, rank and reuse conditions ind
     }
   }
 });
+
+test("a birth-qualified career entry works independently of draft and photo, and fails closed", () => {
+  const match = (date: string) =>
+    playerInfo(
+      "Brandon Williams",
+      {
+        Q100987066: {
+          sitelinks: {
+            enwiki: { title: "Brandon Williams (basketball, born 1999)" },
+          },
+          claims: {
+            ...entity.claims,
+            P18: [],
+            P569: [
+              {
+                rank: "normal",
+                mainsnak: {
+                  datavalue: {
+                    value: { precision: 11, time: "+1999-11-22T00:00:00Z" },
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+      date,
+    );
+  assert.deepEqual(match("1999-11-22"), {
+    person: { qid: "Q100987066", nba: "123" },
+    draft: undefined,
+    files: [],
+  });
+  assert.equal(match("1999-11-23")?.person, undefined);
+  assert.equal(match("1998-11-22")?.person, undefined);
+});

@@ -69,6 +69,8 @@ export default {
     const file = assets[url.pathname === "/" ? "/index.html" : url.pathname];
     if (!file || url.search)
       return new Response(null, { status: 404, headers });
+    if (/^\/assets\/career-\d-[\w-]+\.js$/.test(url.pathname))
+      headers["Cache-Control"] = "private, max-age=86400, immutable";
     return new Response(req.method === "HEAD" ? null : file[1], {
       headers: {
         ...headers,

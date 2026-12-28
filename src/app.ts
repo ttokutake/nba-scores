@@ -1,3 +1,4 @@
+import { addHistory, type SeasonLine } from "./career.ts";
 import { portrait, wikiPlayer } from "./commons.ts";
 import { nameDigest } from "./identity.ts";
 import {
@@ -186,7 +187,7 @@ function gameCells(r: GameLine, recent = false) {
     .map((value) => `<td>${r.dnp ? "-" : (value ?? "–")}</td>`)
     .join("");
 }
-function seasonRow(r: Profile["seasons"][number]) {
+function seasonRow(r: SeasonLine) {
   const stages: Record<string, [string, string]> = {
     regular: ["RS", "レギュラーシーズン"],
     playoffs: ["PO", "プレーオフ"],
@@ -209,7 +210,13 @@ function seasonRow(r: Profile["seasons"][number]) {
   ]
     .map((value) => `<td>${value}</td>`)
     .join("");
-  return `<tr><th scope="row">${esc(r.season)}${r.team ? `<small>${r.team}</small>` : ""}</th><td aria-label="${label}">${stage}</td>${cells}</tr>`;
+  return `<tr><th scope="row">${esc(r.season)}${r.team ? `<small>${esc(r.team)}${r.historical ? '<span aria-describedby="career-credit">※</span>' : ""}</small>` : ""}</th><td aria-label="${label}">${stage}</td>${cells}</tr>`;
+}
+function seasonTable(rows: SeasonLine[]) {
+  if (!rows.length) return "";
+  return `<h2>シーズン成績 <small>1試合平均</small></h2>
+ <div class="profile-scroll" role="region" tabindex="0" aria-label="シーズン成績の横スクロール">
+ <table class="seasons" aria-label="シーズン成績 1試合平均"><thead><tr><th>シーズン</th><th>区分</th><th aria-label="GP 出場試合数">GP</th>${statHeaders("season")}</tr></thead><tbody>${rows.map(seasonRow).join("")}</tbody></table></div>`;
 }
 function profileContent(p: Profile) {
   const basic = [
@@ -223,7 +230,6 @@ function profileContent(p: Profile) {
   const bio = [p.height ? `${p.height}cm` : "", p.weight ? `${p.weight}kg` : ""]
     .filter(Boolean)
     .join(" / ");
-  const seasons = p.seasons.map(seasonRow).join("");
   const recent = p.recent
     .map(
       (r) =>
@@ -235,13 +241,7 @@ function profileContent(p: Profile) {
  ${p.birthPlace ? `<p><small>出生地</small>${esc(p.birthPlace)}</p>` : ""}
  ${p.country ? `<p><small>出身国</small>${esc(p.country)}</p>` : ""}
  </div></div>
- ${
-   seasons
-     ? `<h2>シーズン成績 <small>1試合平均</small></h2>
- <div class="profile-scroll" role="region" tabindex="0" aria-label="シーズン成績の横スクロール">
- <table class="seasons" aria-label="シーズン成績 1試合平均"><thead><tr><th>シーズン</th><th>区分</th><th aria-label="GP 出場試合数">GP</th>${statHeaders("season")}</tr></thead><tbody>${seasons}</tbody></table></div>`
-     : ""
- }
+ <div class="season-section">${seasonTable(p.seasons)}</div>
  ${
    recent
      ? `<h2>直近の試合</h2>
@@ -249,7 +249,7 @@ function profileContent(p: Profile) {
  <table class="players recent" aria-label="直近の試合">${gameColumns(true)}<thead><tr><th aria-label="日付と対戦相手・勝敗">対戦</th>${statHeaders("recent")}</tr></thead><tbody>${recent}</tbody></table></div>`
      : ""
  }
- ${!seasons && !recent ? "<p>成績は未配信です。</p>" : ""}`;
+ ${!p.seasons.length && !recent ? '<p class="no-stats">成績は未配信です。</p>' : ""}`;
 }
 const dialog = document.createElement("dialog");
 dialog.className = "profile";
@@ -337,6 +337,25 @@ function showProfile(button: HTMLButtonElement, recheck = false) {
             content.querySelector(".bio > div")?.append(line);
             credits.innerHTML = `<p id="draft-credit">ドラフト情報は<a href="https://en.wikipedia.org/w/index.php?oldid=${draft.revision}" target="_blank" rel="noreferrer">英語版Wikipedia寄稿者</a>の指名表を加工 · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" aria-label="ドラフトデータの CC BY-SA 4.0">CC BY-SA 4.0</a></p>`;
             content.append(credits);
+          }
+          if (info.person) {
+            addHistory(info.person, p.seasons)
+              .then((history) => {
+                if (!history || signal.aborted) return;
+                const section = content.querySelector(".season-section");
+                if (!section) return;
+                const rows = section.querySelector("tbody");
+                if (rows)
+                  rows.innerHTML = history.seasons.map(seasonRow).join("");
+                else section.innerHTML = seasonTable(history.seasons);
+                content.querySelector(".no-stats")?.remove();
+                const note = document.createElement("p");
+                note.id = "career-credit";
+                note.innerHTML = `過年度成績は<a href="https://en.wikipedia.org/w/index.php?oldid=${history.revision}" target="_blank" rel="noreferrer">英語版Wikipedia寄稿者</a>の成績表を加工（※の行） · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" aria-label="過年度成績の CC BY-SA 4.0">CC BY-SA 4.0</a>`;
+                credits.append(note);
+                if (!credits.isConnected) content.append(credits);
+              })
+              .catch(() => {}); // A missing offline chunk must not disrupt the profile.
           }
           if (files.length) return portrait(files, lookup);
         })
