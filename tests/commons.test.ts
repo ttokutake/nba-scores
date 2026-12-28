@@ -285,3 +285,217 @@ test("a birth-qualified career entry works independently of draft and photo, and
   assert.equal(match("1999-11-23")?.person, undefined);
   assert.equal(match("1998-11-22")?.person, undefined);
 });
+
+test("shared media reuses only checked projections until the shortest HTTP or profile deadline", async () => {
+  const { Portraits } = await import("../server/portraits.ts");
+  const store = new Portraits();
+  const p = {
+    id: 7,
+    name: "Sample Player",
+    birthDate: null,
+  } as import("../src/model.ts").Profile;
+  const start = Date.now(),
+    expires = start + 60000;
+  let count = 0;
+  let policy = "public, max-age=120, s-maxage=10";
+  const send: typeof fetch = async (input, init) => {
+    count++;
+    assert.equal(init?.redirect, "manual");
+    assert.equal(new Headers(init?.headers).has("X-Api-Key"), false);
+    const url = new URL(String(input));
+    assert.equal(url.pathname, "/w/api.php");
+    assert.equal(url.searchParams.get("maxlag"), "5");
+    assert.equal(
+      url.hostname,
+      count % 2 ? "www.wikidata.org" : "commons.wikimedia.org",
+    );
+    return Response.json(
+      count % 2 ? { entities: { Q1: entity } } : { query: { pages: [] } },
+      {
+        headers: {
+          "Cache-Control": policy,
+          Age: "2",
+          Expires: new Date(start + 45000).toUTCString(),
+        },
+      },
+    );
+  };
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(start);
+    const read = () => store.get(p, expires, send);
+    const [a, b] = await Promise.all([read(), read()]);
+    assert.equal(a, b);
+    assert.equal(a?.expires, start + 8000);
+    assert.equal(await read(), a);
+    assert.deepEqual(JSON.parse(JSON.stringify(a?.data)), {
+      person: { qid: "Q1", nba: "123" },
+    });
+    assert.equal(count, 2);
+    vi.setSystemTime(start + 8001);
+    policy = "public,max-age=60";
+    assert.equal(
+      (await read())?.expires,
+      Math.floor((start + 45000) / 1000) * 1000,
+    );
+    assert.equal(count, 4);
+    vi.setSystemTime(expires);
+    assert.equal(await read(), undefined);
+    assert.equal(count, 4);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+test("metadata failures never follow redirects or cache private data and back off across players", async () => {
+  const { Portraits } = await import("../server/portraits.ts");
+  const p = {
+    name: "Sample Player",
+    birthDate: null,
+  } as import("../src/model.ts").Profile;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    for (const status of [429, 503, 302, 200]) {
+      const store = new Portraits(),
+        start = Date.now();
+      let count = 0;
+      const send = async () => {
+        count++;
+        return Response.json(
+          {
+            entities: {
+              Q1: { ...entity, claims: { ...entity.claims, P18: [] } },
+            },
+          },
+          {
+            status,
+            headers: {
+              "Cache-Control": "private, no-store",
+              "Retry-After": "120",
+            },
+          },
+        );
+      };
+      const first = await store.get(p, start + 300000, send);
+      assert.equal(first?.expires ?? 0, 0);
+      if (status === 429 || status === 503) {
+        vi.setSystemTime(start + 119000);
+        assert.equal(
+          await store.get({ ...p }, start + 300000, send),
+          undefined,
+        );
+        assert.equal(count, 1);
+      }
+      vi.setSystemTime(start + 120001);
+      await store.get(p, start + 300000, send);
+      assert.equal(count, 2);
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a withdrawn credit cannot survive expiry or a change of profile", async () => {
+  const { Portraits } = await import("../server/portraits.ts");
+  const p = {
+    name: "Sample Player",
+    birthDate: null,
+  } as import("../src/model.ts").Profile;
+  const s = new Portraits();
+  let allowed = true;
+  const send: typeof fetch = async (url) => {
+    const key = file.replaceAll(" ", "_");
+    const record = {
+      thumburl: `https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/${key}/250px-${key}`,
+      extmetadata: {
+        Artist: { value: "Example" },
+        LicenseShortName: { value: "CC BY-SA 4.0" },
+        LicenseUrl: {
+          value: "https://creativecommons.org/licenses/by-sa/4.0/",
+        },
+        Restrictions: { value: allowed ? "" : "other" },
+      },
+    };
+    return Response.json(
+      String(url).includes("wikidata.org")
+        ? { entities: { Q1: entity } }
+        : {
+            query: { pages: [{ title: `File:${file}`, imageinfo: [record] }] },
+          },
+      { headers: { "Cache-Control": "public, max-age=1" } },
+    );
+  };
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const start = Date.now();
+    assert.equal(
+      (await s.get(p, start + 60000, send))?.data.photo?.author,
+      "Example",
+    );
+    allowed = false;
+    assert.equal(
+      (await s.get({ ...p }, start + 60000, send))?.data.photo,
+      undefined,
+    );
+    vi.setSystemTime(start + 1001);
+    assert.equal((await s.get(p, start + 60000, send))?.data.photo, undefined);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("Commons timeout and HTTP-date 429 keep identity but never cache a negative result", async () => {
+  const { Portraits } = await import("../server/portraits.ts");
+  const p = {
+    name: "Sample Player",
+    birthDate: null,
+  } as import("../src/model.ts").Profile;
+  const start = Date.parse("2026-12-28T00:00:00Z");
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    for (const failure of ["timeout", "429"]) {
+      vi.setSystemTime(start);
+      const store = new Portraits();
+      let calls = 0;
+      const send: typeof fetch = async (input, init) => {
+        calls++;
+        assert.equal(
+          new Headers(init?.headers).get("User-Agent"),
+          "NBA-Scores/1.0 (https://github.com/ttokutake/nba-scores)",
+        );
+        const headers = { "Cache-Control": "public, max-age=600" };
+        if (new URL(String(input)).hostname === "www.wikidata.org")
+          return Response.json({ entities: { Q1: entity } }, { headers });
+        if (calls === 2) {
+          if (failure === "timeout")
+            throw new DOMException("timeout", "TimeoutError");
+          return new Response(null, {
+            status: 429,
+            headers: { "Retry-After": new Date(start + 90000).toUTCString() },
+          });
+        }
+        return Response.json(
+          { query: { pages: [{ title: `File:${file}`, missing: true }] } },
+          { headers },
+        );
+      };
+      const get = () => store.get(p, start + 1200000, send);
+      const partial = await get();
+      assert.equal(partial?.data.person?.qid, "Q1");
+      assert.equal(partial?.data.photo, undefined);
+      assert.equal(partial?.expires, 0);
+      if (failure === "429") {
+        vi.setSystemTime(start + 89999);
+        assert.equal(await get(), undefined);
+        assert.equal(calls, 2);
+      }
+      vi.setSystemTime(start + 90000);
+      const absent = await get();
+      assert.equal(absent?.data.photo, undefined);
+      assert.equal(absent?.expires, start + 690000);
+      assert.equal(await get(), absent);
+      assert.equal(calls, 4);
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+});

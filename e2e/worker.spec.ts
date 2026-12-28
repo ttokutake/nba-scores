@@ -300,6 +300,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     `1610612757,00,${season},50,New Alexander-Washington,1`,
     `1610612757,00,${season},51,Alex Smith,1`,
   ].join("\n");
+  const queries = { people: 0, photos: 0 };
   const external: string[] = [];
   let releaseAvailable = false;
   let rosterChanged = false;
@@ -307,6 +308,82 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
   const outboundService = async (req: Request) => {
     if (!req.url.startsWith(upstream)) {
       expect(req.headers.has("X-Api-Key")).toBe(false);
+      const url = new URL(req.url);
+      if (
+        url.origin === "https://www.wikidata.org" ||
+        url.origin === "https://commons.wikimedia.org"
+      ) {
+        expect(req.headers.get("User-Agent")).toContain("NBA-Scores");
+        expect(url.searchParams.get("maxlag")).toBe("5");
+        const headers = { "Cache-Control": "public, max-age=3600" };
+        const file = "Sample Player 2025.jpg";
+        const claim = (value: unknown) => [
+          { rank: "normal", mainsnak: { datavalue: { value } } },
+        ];
+        if (url.origin === "https://www.wikidata.org") {
+          const name = url.searchParams.get("titles")?.split("|")[0];
+          if (
+            name !== "Sample Player" &&
+            name !== "New Alexander-Washington" &&
+            name !== "Sample B"
+          )
+            return new Reply(null, { status: 404 });
+          queries.people++;
+          const hasPhoto = name === "Sample Player";
+          return Reply.json(
+            {
+              entities: {
+                [hasPhoto
+                  ? "Q32860369"
+                  : name === "Sample B"
+                    ? "Q27662581"
+                    : "Q133066148"]: {
+                  sitelinks: { enwiki: { title: name } },
+                  claims: {
+                    P31: claim({ id: "Q5" }),
+                    P106: claim({ id: "Q3665646" }),
+                    P3647: claim(
+                      hasPhoto
+                        ? "1628983"
+                        : name === "Sample B"
+                          ? "1627936"
+                          : "123",
+                    ),
+                    P18: hasPhoto ? claim(file) : [],
+                  },
+                },
+              },
+            },
+            { headers },
+          );
+        }
+        queries.photos++;
+        return Reply.json(
+          {
+            query: {
+              pages: [
+                {
+                  title: `File:${file}`,
+                  imageinfo: [
+                    {
+                      thumburl: `https://thumb.wikimedia.org/wikipedia/commons/thumb/1/12/Sample_Player_2025.jpg/250px-Sample_Player_2025.jpg?w=${page.viewportSize()?.width}`,
+                      extmetadata: {
+                        Artist: { value: "Example" },
+                        LicenseShortName: { value: "CC BY-SA 4.0" },
+                        LicenseUrl: {
+                          value:
+                            "https://creativecommons.org/licenses/by-sa/4.0/",
+                        },
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+          { headers },
+        );
+      }
       external.push(req.url);
       if (!releaseAvailable) return new Reply(null, { status: 503 });
       if (
@@ -438,7 +515,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     ).toBe(404);
     expect((await mf.dispatchFetch(`${origin}/about`)).status).toBe(404);
     expect(calls).toHaveLength(0);
-    const queries = { people: 0, photos: 0 };
+
     page.on("pageerror", (e) => errors.push(e.message));
     await page.clock.setFixedTime(new Date(`${yesterday}T03:00:00Z`));
     await page.route("**/*", async (route) => {
@@ -454,84 +531,6 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
             "base64",
           ),
-        });
-      }
-      if (
-        url.origin === "https://www.wikidata.org" ||
-        url.origin === "https://commons.wikimedia.org"
-      ) {
-        const headers = {
-          "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Headers": "Api-User-Agent",
-        };
-        if (route.request().method() === "OPTIONS")
-          return route.fulfill({ status: 204, headers });
-        const file = "Sample Player 2025.jpg";
-        const claim = (value: unknown) => [
-          { rank: "normal", mainsnak: { datavalue: { value } } },
-        ];
-        if (url.origin === "https://www.wikidata.org") {
-          const name = url.searchParams.get("titles")?.split("|")[0];
-          if (
-            name !== "Sample Player" &&
-            name !== "New Alexander-Washington" &&
-            name !== "Sample B"
-          )
-            return route.abort();
-          queries.people++;
-          const hasPhoto = name === "Sample Player";
-          return route.fulfill({
-            headers,
-            json: {
-              entities: {
-                [hasPhoto
-                  ? "Q32860369"
-                  : name === "Sample B"
-                    ? "Q27662581"
-                    : "Q133066148"]: {
-                  sitelinks: { enwiki: { title: name } },
-                  claims: {
-                    P31: claim({ id: "Q5" }),
-                    P106: claim({ id: "Q3665646" }),
-                    P3647: claim(
-                      hasPhoto
-                        ? "1628983"
-                        : name === "Sample B"
-                          ? "1627936"
-                          : "123",
-                    ),
-                    P18: hasPhoto ? claim(file) : [],
-                  },
-                },
-              },
-            },
-          });
-        }
-        queries.photos++;
-        return route.fulfill({
-          headers,
-          json: {
-            query: {
-              pages: [
-                {
-                  title: `File:${file}`,
-                  imageinfo: [
-                    {
-                      thumburl: `https://thumb.wikimedia.org/wikipedia/commons/thumb/1/12/Sample_Player_2025.jpg/250px-Sample_Player_2025.jpg?w=${page.viewportSize()?.width}`,
-                      extmetadata: {
-                        Artist: { value: "Example" },
-                        LicenseShortName: { value: "CC BY-SA 4.0" },
-                        LicenseUrl: {
-                          value:
-                            "https://creativecommons.org/licenses/by-sa/4.0/",
-                        },
-                      },
-                    },
-                  ],
-                },
-              ],
-            },
-          },
         });
       }
       if (url.origin === "https://thumb.wikimedia.org") {
@@ -1147,6 +1146,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     const modal = page.getByRole("dialog");
     for (const width of [320, 390, 768]) {
       await page.setViewportSize({ width, height: 700 });
+      if (width !== 320) await page.reload(); // Cold browser tab, warm shared metadata.
       const baseline = { ...queries };
       const open = page.locator('[data-player="1"]');
       const failed =
@@ -1163,7 +1163,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         releaseMetadata = resolve;
       });
       await page.route(
-        "https://www.wikidata.org/w/api.php**",
+        "**/api/players/1/media",
         async (route) => {
           await lookup;
           await route.fallback();
@@ -1467,8 +1467,8 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(credits.locator("p")).toHaveCount(1);
       await expect(credits).toContainText("ドラフト情報は");
       expect(queries).toEqual({
-        people: baseline.people + 2,
-        photos: baseline.photos + 1,
+        people: baseline.people + (width === 320 ? 2 : 0),
+        photos: baseline.photos + (width === 320 ? 1 : 0),
       });
       await expect(modal.locator(".bio")).not.toContainText(
         /生年月日|出生地|出身国|歳/,
