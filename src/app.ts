@@ -625,8 +625,6 @@ function detail(g: Game, recoverGame: boolean) {
         `<button data-side="${s}" aria-pressed="${side === s}">${teams[g[s].code]}</button>`,
     )
     .join("");
-  app.removeAttribute("aria-labelledby");
-  app.setAttribute("aria-label", "試合詳細");
   app.innerHTML = `
     <section class="detail">
       <p>${label(date)}　${g.time} 開始</p>
@@ -710,17 +708,22 @@ function render(refresh = false) {
     date = route[1];
     games = undefined;
   }
-  const selected = Number(route?.[2]);
-  app.removeAttribute("aria-label");
-  app.setAttribute("aria-labelledby", tab);
-  const heading = rank
-    ? `
+  let heading = "";
+  if (route) {
+    app.removeAttribute("aria-labelledby");
+    app.setAttribute("aria-label", "試合詳細");
+  } else {
+    app.removeAttribute("aria-label");
+    app.setAttribute("aria-labelledby", tab);
+    heading = rank
+      ? `
     <div class="standings-info"></div>
     <div class="switch">
       <button data-conf="west" aria-pressed="${conference === "west"}">ウェスタン</button>
       <button data-conf="east" aria-pressed="${conference === "east"}">イースタン</button>
     </div>`
-    : calendar();
+      : calendar();
+  }
   app.innerHTML = `${heading}<div id="content" aria-live="polite"></div>`;
   const content = element("#content");
   if (rank) {
@@ -738,8 +741,12 @@ function render(refresh = false) {
   }
   const show = (data: Game[]) => {
     games = data;
-    const match = data.find((g) => g.id === selected);
-    if (match) return detail(match, !refresh);
+    if (route) {
+      const match = data.find((g) => g.id === Number(route[2]));
+      if (match) return detail(match, !refresh);
+      content.innerHTML = "<p>指定された試合が見つかりません。</p>";
+      return;
+    }
     const links = data
       .map(
         (g) => `

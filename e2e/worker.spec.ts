@@ -727,7 +727,27 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         await expect(main.getByText("Arena", { exact: true })).toBeVisible();
       await expect(main).not.toContainText("REB はリバウンド");
       await expect(removed).toHaveCount(0);
-      await page.reload();
+      // Hold the schedule across paints so a transient calendar can't escape detection.
+      let resume!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      await page.route(
+        `**${games}`,
+        async (route) => {
+          await pending;
+          await route.fallback();
+        },
+        { times: 1 },
+      );
+      try {
+        await page.reload();
+        await expect(main.getByRole("status")).toBeVisible();
+        await expect(main).toHaveAccessibleName("試合詳細");
+        await expect(main.locator(".calendar")).toHaveCount(0);
+      } finally {
+        resume();
+      }
       await expect(
         stats.getByRole("columnheader", { name: "POS ポジション" }),
       ).toBeVisible();
@@ -992,6 +1012,11 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await fits();
       await tabs.first().tap();
       await expect(page.locator(".rank tbody")).toContainText("ウォリアーズ");
+      await page.goto(`${origin}/#games/${date}/999`);
+      await expect(main).toContainText("指定された試合が見つかりません");
+      await expect(main.locator(".calendar")).toHaveCount(0);
+      await page.getByRole("link", { name: "日程・結果" }).tap();
+      await expect(page.getByLabel("日付を選択")).toHaveValue(date);
     }
     expect(calls.filter((url) => url.endsWith("/roster"))).toEqual([
       `${upstream}teams/31/roster`,
