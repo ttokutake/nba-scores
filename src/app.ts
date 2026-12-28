@@ -2,6 +2,7 @@ import { addHistory, type SeasonLine } from "./career.ts";
 import { portrait, wikiPlayer } from "./commons.ts";
 import { nameDigest } from "./identity.ts";
 import {
+  type Code,
   codes,
   dateRange,
   type Game,
@@ -66,10 +67,12 @@ function teamLogo(logo: string | null) {
     ? `<img class="logo" src="${esc(logo)}" width="18" height="18" alt="" referrerpolicy="no-referrer" loading="lazy">`
     : "";
 }
+const teamName = (code: Code) =>
+  code === "POR" ? "トレイル<wbr>ブレイザーズ" : teams[code];
 function card(g: Game, view: "list" | "detail") {
   const club = (s: Side) => {
     const { code, logo } = g[s];
-    return `<span class="team">${teamLogo(logo)}<span><b>${code}</b>${code === "POR" ? "トレイル<wbr>ブレイザーズ" : teams[code]}</span></span>`;
+    return `<span class="team">${teamLogo(logo)}<span><b>${code}</b>${teamName(code)}</span></span>`;
   };
   const score =
     g.home.score !== null ||
@@ -219,11 +222,7 @@ function seasonTable(rows: SeasonLine[]) {
  <table class="seasons" aria-label="シーズン成績 1試合平均"><thead><tr><th>シーズン</th><th>区分</th><th aria-label="GP 出場試合数">GP</th>${statHeaders("season")}</tr></thead><tbody>${rows.map(seasonRow).join("")}</tbody></table></div>`;
 }
 function profileContent(p: Profile) {
-  const basic = [
-    p.team ? teams[p.team] : "",
-    p.jersey ? `#${p.jersey}` : "",
-    p.position,
-  ]
+  const basic = [p.jersey ? `#${p.jersey}` : "", p.position]
     .filter(Boolean)
     .map(esc)
     .join(" · ");
@@ -236,10 +235,17 @@ function profileContent(p: Profile) {
         `<tr><th scope="row"><time datetime="${r.day}" aria-label="${r.day}">${r.day.slice(5).replace("-", "/")}</time><small>${r.opponent ?? "–"} ${r.result}${r.dnp ? " 欠場" : ""}</small></th>${gameCells(r, true)}</tr>`,
     )
     .join("");
-  return `<div class="bio"><div>${basic ? `<b>${basic}</b>` : ""}${bio ? `<p>${bio}</p>` : ""}
- ${p.birthDate ? `<p><small>生年月日</small><time datetime="${esc(p.birthDate)}">${esc(p.birthDate.replaceAll("-", "/"))}</time>（${p.age}歳）</p>` : ""}
+  return `<div class="bio"><div>
+ ${p.team ? `<b>${teamName(p.team)}</b>` : ""}${basic ? `<b>${basic}</b>` : ""}${bio ? `<p>${bio}</p>` : ""}
+ ${p.birthDate ? `<p><small>生年月日</small><time datetime="${esc(p.birthDate)}">${esc(p.birthDate.replaceAll("-", "/"))}</time><span>（${p.age}歳）</span></p>` : ""}
  ${p.birthPlace ? `<p><small>出生地</small>${esc(p.birthPlace)}</p>` : ""}
  ${p.country ? `<p><small>出身国</small>${esc(p.country)}</p>` : ""}
+ <div class="draft"></div>
+ </div>
+ <div class="portrait">
+   <svg aria-hidden="true" viewBox="0 0 64 64" width="56" height="56" fill="currentColor">
+     <circle cx="32" cy="21" r="12"/><path d="M8 56a24 19 0 0 1 48 0Z"/>
+   </svg>
  </div></div>
  <div class="season-section">${seasonTable(p.seasons)}</div>
  ${
@@ -331,10 +337,9 @@ function showProfile(button: HTMLButtonElement, recheck = false) {
           if (!info || lookup.aborted) return;
           const { draft, files } = info;
           if (draft) {
-            const line = document.createElement("p");
+            const line = element(".bio .draft");
             line.setAttribute("aria-describedby", "draft-credit");
-            line.innerHTML = `<small>ドラフト</small>${draft.year}年 ${draft.round}巡目 全体${draft.pick}位（${draft.team}指名）`;
-            content.querySelector(".bio > div")?.append(line);
+            line.innerHTML = `<small>ドラフト</small>${draft.year}年 ${draft.round}巡目 <br>全体${draft.pick}位<span>（${draft.team}指名）</span>`;
             credits.innerHTML = `<p id="draft-credit">ドラフト情報は<a href="https://en.wikipedia.org/w/index.php?oldid=${draft.revision}" target="_blank" rel="noreferrer">英語版Wikipedia寄稿者</a>の指名表を加工 · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" aria-label="ドラフトデータの CC BY-SA 4.0">CC BY-SA 4.0</a></p>`;
             content.append(credits);
           }
@@ -367,11 +372,11 @@ function showProfile(button: HTMLButtonElement, recheck = false) {
           img.onload = () => {
             if (signal.aborted) return;
             img.setAttribute("aria-describedby", "photo-credit");
-            content.querySelector(".bio")?.prepend(img);
+            content.querySelector(".portrait")?.replaceChildren(img);
             const credit = document.createElement("p");
             credit.id = "photo-credit";
             credit.innerHTML = `画像は<a rel="noreferrer" target="_blank" href="${esc(photo.source)}">Wikimedia Commons</a>より · ${esc(photo.author)} · <a rel="noreferrer" target="_blank" href="${esc(photo.terms)}" aria-label="画像の ${esc(photo.license)}">${esc(photo.license)}</a>`;
-            credits.prepend(credit);
+            credits.append(credit);
             if (!credits.isConnected) content.append(credits);
           };
           img.src = photo.url;
