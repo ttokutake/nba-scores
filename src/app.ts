@@ -480,13 +480,39 @@ function notice(code: string, rank: boolean) {
 }
 // Reuse only details from the current schedule in this tab. A reload starts fresh.
 const details = new Map<string, { expires: number; data: unknown }>();
-async function read(path: string, signal: AbortSignal, nameHash?: string) {
+type Included = Partial<
+  Record<
+    Side,
+    {
+      data?: { members: RosterPlayer[]; twoWay?: ContractLabels };
+      error?: string;
+      retryAfter?: number;
+      seconds: number;
+    }
+  >
+>;
+async function read(
+  path: string,
+  signal: AbortSignal,
+  nameHash?: string,
+  game?: Game,
+) {
   const start = Date.now();
   const hit = details.get(path);
   if (hit && hit.expires > start)
     return { ok: true, data: hit.data, error: undefined };
   if (hit) details.delete(path);
-  const response = await fetch(`/api/${path}`, {
+  let endpoint = path;
+  if (game) {
+    const needed = sides.filter(
+      (team) =>
+        (details.get(`games/${game.id}/roster/${team}`)?.expires ?? 0) <=
+          start && (rosterFailures.get(game[team].code)?.until ?? 0) <= start,
+    );
+    if (needed.length)
+      endpoint = `games/${game.id}/detail${needed.length === 1 ? `/${needed[0]}` : ""}`;
+  }
+  const response = await fetch(`/api/${endpoint}`, {
     signal,
     headers: nameHash ? { "X-Player-Name-Hash": nameHash } : {},
   });
@@ -500,25 +526,36 @@ async function read(path: string, signal: AbortSignal, nameHash?: string) {
         Number(response.headers.get("Retry-After")) || 60,
       ),
     };
-  const { data, error } = await response.json();
+  const { data, error, rosters } = await response.json();
+  if (game && rosters && response.ok && !signal.aborted) {
+    for (const team of sides) {
+      const item = rosters[team];
+      if (item?.data && item.seconds > 0)
+        details.set(`games/${game.id}/roster/${team}`, {
+          expires: start + item.seconds * 1000,
+          data: item.data,
+        });
+    }
+  }
   const seconds = Number(response.headers.get("X-Reuse-Seconds"));
   if (response.ok && !signal.aborted && seconds > 0)
     details.set(path, { expires: start + seconds * 1000, data });
-  return { ok: response.ok, data, error };
+  return { ok: response.ok, data, error, rosters };
 }
 async function load<T>(
   path: string,
   element: HTMLElement,
-  show: (value: T) => void,
+  show: (value: T, rosters?: Included) => void,
   rank = false,
   recoverGame = false,
+  game?: Game,
 ) {
   const { signal } = request;
   element.innerHTML = '<p role="status">読み込み中…</p>';
   try {
-    const body = await read(path, signal);
+    const body = await read(path, signal, undefined, game);
     if (signal.aborted) return;
-    if (body.ok) show(body.data);
+    if (body.ok) show(body.data, body.rosters);
     // A sleeping Durable Object may have lost its in-memory game list.
     else if (recoverGame && body.error === "game") render(true);
     else element.innerHTML = notice(body.error, rank);
@@ -543,6 +580,7 @@ async function rosterRows(
   team: Side,
   recorded: Player[],
   signal: AbortSignal,
+  included?: Included[Side],
 ): Promise<ExtraRows | string> {
   const path = `games/${game.id}/roster/${team}`;
   const code = game[team].code;
@@ -557,7 +595,9 @@ async function rosterRows(
     return message;
   }
   try {
-    const response = await read(path, signal);
+    const response = included
+      ? { ...included, ok: !!included.data }
+      : await read(path, signal);
     if (response.error === "limit")
       return failure(
         "ロスターの取得上限です。時間をおいてチーム名を再選択してください。",
@@ -671,11 +711,20 @@ function detail(g: Game, recoverGame: boolean) {
   load<Players>(
     `games/${g.id}/players`,
     box,
-    (data) => {
+    (data, included) => {
       box.innerHTML = `<div class="switch">${toggles}</div><div id="stats" role="region" aria-label="選手成績の横スクロール" tabindex="0"></div>`;
       const stats = element("#stats");
       const recorded = [...data.home, ...data.away];
       const rosters: Partial<Record<Side, ReturnType<typeof rosterRows>>> = {};
+      for (const team of sides) {
+        const part = included?.[team];
+        if (!part) continue;
+        const ready = rosterRows(g, team, recorded, request.signal, part);
+        rosters[team] = ready;
+        ready.then((extra) => {
+          if (typeof extra === "string") delete rosters[team];
+        });
+      }
       let display: AbortController | undefined;
       const showPlayers = () => {
         display?.abort();
@@ -716,6 +765,7 @@ function detail(g: Game, recoverGame: boolean) {
     },
     false,
     recoverGame,
+    g,
   );
 }
 

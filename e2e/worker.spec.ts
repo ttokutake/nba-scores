@@ -305,6 +305,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
   let releaseAvailable = false;
   let rosterChanged = false;
   let legacyTab = false;
+  let missingAway = false;
   const outboundService = async (req: Request) => {
     if (!req.url.startsWith(upstream)) {
       expect(req.headers.has("X-Api-Key")).toBe(false);
@@ -422,6 +423,10 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         headers: { "Retry-After": "3600" },
       });
     const data = fixture(path, rosterChanged);
+    if (missingAway && path === "games/2/players" && data) {
+      const box = data.data as { away: { player: { id?: number } }[] };
+      delete box.away[1].player.id;
+    }
     return data
       ? Reply.json({ ...data, internal: "sensitive" })
       : new Reply("sensitive", { status: 500 });
@@ -554,6 +559,10 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         );
       }
       let body = await r.text();
+      if (url.pathname.endsWith("/detail") && r.ok)
+        expect(JSON.parse(body).rosters.home.twoWayStatus).toBe(
+          releaseAvailable ? "matched" : "csv-503",
+        );
       if (
         url.pathname === games &&
         page.viewportSize()?.width === 390 &&
@@ -1034,25 +1043,32 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     await page.goto(origin);
     await expect(page.locator(".game")).toBeVisible();
     expect(calls).toEqual([upstream + datePath(0)]);
+    const requests: string[] = [];
+    page.on("request", (r) => {
+      const url = new URL(r.url());
+      if (url.pathname.startsWith("/api/games/2/")) requests.push(url.pathname);
+    });
     await page.locator(".game").tap();
     const roster = page.locator(".roster").first();
     await expect(roster).toBeVisible();
-    const detailCalls = [datePath(0), "games/2/players", "teams/31/roster"].map(
-      (path) => upstream + path,
-    );
+    const detailCalls = [
+      datePath(0),
+      "games/2/players",
+      "teams/31/roster",
+      "teams/12/roster",
+    ].map((path) => upstream + path);
     expect(calls).toEqual(detailCalls);
-    const awayFailed = page.waitForResponse((r) =>
-      r.url().endsWith("/roster/away"),
-    );
+
     await page.locator('[data-side="away"]').tap();
-    expect((await awayFailed).status()).toBe(502);
+
     await expect(page.locator(".roster-notice")).toContainText("再選択");
     await expect(page.locator("#stats")).toContainText("Sample B");
     await page.locator('[data-side="home"]').tap();
     await expect(roster).toBeVisible();
-    expect(calls).toEqual([...detailCalls, `${upstream}teams/12/roster`]);
+    expect(calls).toEqual(detailCalls);
     await page.goBack();
     await expect(page.locator(".game")).toBeVisible();
+    expect(requests).toEqual(["/api/games/2/detail"]);
     await cold();
     await page.locator(".game").tap();
     await expect(roster).toBeVisible();
@@ -1142,7 +1158,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(note).toBeVisible();
     }
     expect(external).toHaveLength(2);
-    expect(calls).toEqual([...detailCalls, `${upstream}teams/12/roster`]);
+    expect(calls).toEqual(detailCalls);
     const modal = page.getByRole("dialog");
     for (const width of [320, 390, 768]) {
       await page.setViewportSize({ width, height: 700 });
@@ -1584,23 +1600,18 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       expect(await position()).toEqual(before);
     }
     // An opponent without an ID must not suppress this team's roster.
-    await page.route("**/api/games/2/players", async (route) => {
+    missingAway = true;
+    const attempts: string[] = [];
+    await page.route("**/api/games/2/detail", async (route) => {
       const r = await current.dispatchFetch(route.request().url());
-      const json = (await r.json()) as {
-        data: { away: { id: number | null }[] };
-      };
-      json.data.away[1].id = null;
+      const json = (await r.json()) as { rosters: Record<string, unknown> };
+      expect(json.rosters.away).toBeUndefined();
+      attempts.push("home");
+      json.rosters.home = { error: "limit", retryAfter: 120 };
       await route.fulfill({ json });
     });
-    const attempts: string[] = [];
     await page.route("**/api/games/2/roster/*", (route) => {
       attempts.push(route.request().url().split("/").pop() ?? "");
-      if (attempts.length === 1)
-        return route.fulfill({
-          status: 429,
-          headers: { "Retry-After": "120" },
-          json: { error: "limit" },
-        });
       return route.fallback();
     });
     rosterChanged = false;
@@ -1629,7 +1640,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     await homeTab.tap();
     await expect(roster).toBeVisible();
     expect(attempts).toEqual(["home", "home"]);
-    expect(calls).toEqual(detailCalls);
+    expect(calls).toEqual(detailCalls.slice(0, 3));
     expect(errors).toEqual([]);
     writeFileSync("bundle/tested.sha256", `${digest}\n`);
     console.log("workerd SHA-256", digest);

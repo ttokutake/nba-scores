@@ -996,3 +996,151 @@ test("eligibility caps at 1200 and respects shorter retention and storage failur
   await broken.record([{ id: 2, name: "Test" }], 60000);
   assert.equal(await broken.allows(2, hash), true);
 });
+
+const detailPath = "/api/games/1/detail";
+function detailFixture(
+  options: {
+    box?: unknown;
+    extra?: number;
+    rosters?: number;
+    fail?: number;
+  } = {},
+) {
+  let budget: Budget | undefined = {
+    date,
+    day: 0,
+    month: 0,
+    until: 0,
+    extra: options.extra,
+    rosters: options.rosters,
+  };
+  const calls: string[] = [];
+  let active = 0,
+    peak = 0;
+  const gateway = new Gateway(
+    {
+      get: async () => budget,
+      put: async (_, value) => {
+        budget = value;
+      },
+    },
+    async (url) => {
+      const endpoint = String(url).split("/basketball/")[1];
+      calls.push(endpoint);
+      if (endpoint.startsWith("games/date/"))
+        return Response.json({ ...base, data: [finished] });
+      if (endpoint === "games/1/players")
+        return Response.json(options.box ?? complete);
+      active++;
+      peak = Math.max(active, peak);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      active--;
+      const team = Number(endpoint.split("/")[1]);
+      if (team === 22 && options.fail)
+        return new Response(null, {
+          status: options.fail,
+          headers: { "Retry-After": "120" },
+        });
+      return Response.json(
+        { success: true, team: { id: team }, data: [] },
+        {
+          headers: {
+            "Cache-Control": team === 1 ? "public, max-age=400" : "no-store",
+          },
+        },
+      );
+    },
+  );
+  const read = (url = detailPath) => gateway.handle(request(url), "test");
+  return {
+    read,
+    calls,
+    get budget() {
+      return budget;
+    },
+    get peak() {
+      return peak;
+    },
+  };
+}
+
+test("one detail fetch coalesces a validated box and two concurrent rosters with independent lifetimes", async () => {
+  const f = detailFixture();
+  for (const url of [
+    detailPath,
+    `${detailPath}/invalid`,
+    `${detailPath}?team=1`,
+  ])
+    assert.equal((await f.read(url)).status, 404);
+  assert.equal(f.calls.length, 0);
+  await f.read(path);
+  const pair = await Promise.all([f.read(), f.read()]);
+  assert.equal(f.peak, 2);
+  for (const r of pair) {
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("Cache-Control"), "private, no-store");
+    assert.equal(r.headers.get("X-Reuse-Seconds"), "3600");
+    const { data, rosters } = await r.json();
+    assert.equal(data.home.length, 5);
+    assert.equal(rosters.home.seconds, 400);
+    assert.equal(rosters.away.seconds, 0);
+    assert.deepEqual(rosters.away.data.members, []);
+  }
+  assert.equal(f.budget?.extra, 3);
+  assert.equal(f.budget?.rosters, 2);
+  assert.equal(f.budget?.month, 4);
+  await f.read(`${detailPath}/home`);
+  assert.equal(f.calls.length, 4);
+  await f.read();
+  assert.deepEqual(f.calls.slice(1), [
+    "games/1/players",
+    "teams/1/roster",
+    "teams/22/roster",
+    "teams/22/roster",
+  ]);
+});
+test("detail never bypasses the shared secondary, roster, and Retry-After gates", async () => {
+  for (const opt of [
+    { extra: 79 },
+    { extra: 78 },
+    { rosters: 29 },
+    { rosters: 30 },
+    { fail: 429 },
+    { fail: 502 },
+  ]) {
+    const f = detailFixture(opt);
+    await f.read(path);
+    const first = await (await f.read()).json();
+    const denied = opt.extra === 79 || opt.rosters === 30;
+    assert.equal(first.data.away.length, 5);
+    if (denied) assert.equal(first.rosters.home.error, "limit");
+    else assert.deepEqual(first.rosters.home.data.members, []);
+    assert.equal(
+      first.rosters.away.error,
+      opt.fail === 502 ? "upstream" : "limit",
+    );
+    if (opt.fail === 429) assert.equal(first.rosters.away.retryAfter, 120);
+    const count = f.calls.length;
+    assert.equal(count, opt.fail ? 4 : denied ? 2 : 3);
+    assert.ok((f.budget?.extra ?? 0) <= 80);
+    assert.ok((f.budget?.rosters ?? 0) <= 30);
+    assert.equal((await f.read()).status, 200);
+    assert.equal(f.calls.length, count);
+  }
+});
+test("skip only the unidentified side, or both if the box fails", async () => {
+  const box = {
+    ...complete,
+    data: { ...complete.data, away: [{ player: { name: "Unnamed" } }] },
+  };
+  const f = detailFixture({ box });
+  await f.read(path);
+  const { rosters } = await (await f.read()).json();
+  assert.deepEqual(rosters.home.data.members, []);
+  assert.equal(rosters.away, undefined);
+  assert.equal(f.calls.length, 3);
+  const bad = detailFixture({ box: { success: false } });
+  await bad.read(path);
+  assert.equal((await bad.read()).status, 502);
+  assert.equal(bad.calls.length, 2);
+});
