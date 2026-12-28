@@ -937,6 +937,15 @@ test("a verified player survives an idle restart, with gates and quota intact", 
     [200, 200],
   );
   assert.equal((await access(cold, 42, "Sample")).status, 200);
+  for (const [id, player] of [
+    [42, "Other"],
+    [99, "Sample"],
+    [42, ""],
+  ] as const) {
+    const req = request(`/api/players/${id}/media`);
+    if (player) req.headers.set("X-Player-Name-Hash", await nameDigest(player));
+    assert.equal((await cold.handle(req, "test")).status, 404);
+  }
   assert.equal(calls, 4);
   assert.equal((records.get("quota") as Budget).month, 4);
   assert.equal(reads, 2);

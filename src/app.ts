@@ -1,5 +1,6 @@
 import { addHistory, type SeasonLine } from "./career.ts";
 import { portrait, wikiPlayer } from "./commons.ts";
+import { draftPick } from "./draft.ts";
 import { nameDigest } from "./identity.ts";
 import {
   type Code,
@@ -267,6 +268,28 @@ function hideProfile() {
   dialog.close();
   dialog.replaceChildren();
 }
+async function mediaFor(p: Profile, signal: AbortSignal) {
+  // A non-shareable or evicted profile still supports the original direct lookup.
+  if (details.get(`players/${p.id}`)?.data === p) {
+    const result = await read(
+      `players/${p.id}/media`,
+      signal,
+      await nameDigest(p.name),
+    );
+    if (result.ok) {
+      const { person, photo } = result.data;
+      return {
+        person,
+        photo,
+        draft: person ? draftPick(person.qid) : undefined,
+        files: [],
+      };
+    }
+    if (result.error !== "media-miss") return;
+  }
+  const info = await wikiPlayer(p.name, signal, p.birthDate);
+  if (info) return { ...info, photo: undefined };
+}
 function showProfile(button: HTMLButtonElement, recheck = false) {
   const id = button.dataset.player;
   const name = button.textContent?.trim();
@@ -332,7 +355,7 @@ function showProfile(button: HTMLButtonElement, recheck = false) {
       const credits = document.createElement("footer");
       credits.setAttribute("aria-label", "出典とライセンス");
       const lookup = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
-      wikiPlayer(p.name, lookup, p.birthDate)
+      mediaFor(p, lookup)
         .then((info) => {
           if (!info || lookup.aborted) return;
           const { draft, files } = info;
@@ -363,6 +386,7 @@ function showProfile(button: HTMLButtonElement, recheck = false) {
               .catch(() => {}); // A missing offline chunk must not disrupt the profile.
           }
           if (files.length) return portrait(files, lookup);
+          return info.photo;
         })
         .then((photo) => {
           if (!photo || signal.aborted) return;
@@ -461,6 +485,7 @@ async function read(path: string, signal: AbortSignal, nameHash?: string) {
   const hit = details.get(path);
   if (hit && hit.expires > start)
     return { ok: true, data: hit.data, error: undefined };
+  if (hit) details.delete(path);
   const response = await fetch(`/api/${path}`, {
     signal,
     headers: nameHash ? { "X-Player-Name-Hash": nameHash } : {},

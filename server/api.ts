@@ -4,6 +4,7 @@ import {
   dateRange,
   japan,
   type Players,
+  type Profile,
   validDay,
 } from "../src/model.ts";
 import {
@@ -16,6 +17,7 @@ import {
   teamIds,
 } from "./adapter.ts";
 import { type AccessStore, PlayerAccess } from "./eligibility.ts";
+import { Portraits } from "./portraits.ts";
 import type { TwoWay } from "./two-way.ts";
 
 type Fixture = {
@@ -145,6 +147,7 @@ export class Gateway {
   // Only validated NBA fixtures can authorize a player lookup. Never store the feed on disk.
   private eligible = new Map<number, Fixture>();
   private access: PlayerAccess;
+  private portraits = new Portraits();
   private lock = Promise.resolve();
   private twoWay?: TwoWay;
   constructor(
@@ -330,7 +333,10 @@ export class Gateway {
   async handle(req: Request, key?: string) {
     const url = new URL(req.url);
     if (req.method !== "GET") return reply(error(405, "method"));
-    const target = !url.search && route(url.pathname, this.eligible);
+    const media = /^\/api\/players\/[1-9]\d{0,9}\/media$/.test(url.pathname);
+    const target =
+      !url.search &&
+      route(media ? url.pathname.slice(0, -6) : url.pathname, this.eligible);
     if (!target) return reply(error(404, "route"));
     if (!key) return reply(error(503, "unconfigured"));
     const name = req.headers.get("X-Player-Name-Hash");
@@ -342,6 +348,30 @@ export class Gateway {
     if (target.date || target.game) this.twoWay?.startRefresh();
     const cacheKey = target.cacheKey ?? target.path;
     const hit = this.cache.get(cacheKey);
+    if (media) {
+      if (
+        !name ||
+        !hit ||
+        hit.expires <= Date.now() ||
+        hit.result.status !== 200
+      )
+        return reply(error(404, "media-miss"));
+      const { data: profile } = hit.result.body as { data: Profile };
+      if ((await nameDigest(profile.name)) !== name)
+        return reply(error(404, "changed"));
+      const result = await this.portraits.get(
+        profile,
+        hit.expires,
+        this.upstream,
+      );
+      return result
+        ? reply({
+            status: 200,
+            body: { data: result.data },
+            reuseUntil: result.expires,
+          })
+        : reply(error(503, "media"));
+    }
     const send = async (result: Result) => {
       if (target.playerId && name && result.status === 200) {
         const { data } = result.body as { data: { name: string } };
