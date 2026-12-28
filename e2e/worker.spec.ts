@@ -1221,6 +1221,14 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(
         splits.first().getByRole("cell", { name: "レギュラーシーズン" }),
       ).toBeVisible();
+      for (const [row, textColor, fill] of [
+        [0, "rgb(29, 66, 138)", "rgb(239, 243, 251)"],
+        [2, "rgb(156, 25, 53)", "rgb(252, 236, 240)"],
+      ] as const) {
+        const badge = splits.nth(row).locator("[data-stage]");
+        await expect(badge).toHaveCSS("color", textColor);
+        await expect(badge).toHaveCSS("background-color", fill);
+      }
       await expect(splits.first().locator("td")).toHaveText([
         "RS",
         "34",

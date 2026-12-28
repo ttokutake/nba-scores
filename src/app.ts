@@ -210,7 +210,7 @@ function seasonRow(r: SeasonLine) {
   ]
     .map((value) => `<td>${value}</td>`)
     .join("");
-  return `<tr><th scope="row">${esc(r.season)}${r.team ? `<small>${esc(r.team)}${r.historical ? '<span aria-describedby="career-credit">※</span>' : ""}</small>` : ""}</th><td aria-label="${label}">${stage}</td>${cells}</tr>`;
+  return `<tr><th scope="row">${esc(r.season)}${r.team ? `<small>${esc(r.team)}${r.historical ? '<span aria-describedby="career-credit">※</span>' : ""}</small>` : ""}</th><td aria-label="${label}"><span data-stage="${stage}">${stage}</span></td>${cells}</tr>`;
 }
 function seasonTable(rows: SeasonLine[]) {
   if (!rows.length) return "";
