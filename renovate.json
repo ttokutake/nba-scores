@@ -12,5 +12,8 @@
   "toolSettings": {
     "pnpmMinimumReleaseAgeExcludeSecurityUpdates": true
   },
-  "automerge": false
+  "automerge": true,
+  "automergeType": "pr",
+  "automergeStrategy": "merge-commit",
+  "platformAutomerge": true
 }
