@@ -1022,6 +1022,8 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     );
     await page.locator('[data-side="away"]').tap();
     expect((await awayFailed).status()).toBe(502);
+    await expect(page.locator(".roster-notice")).toContainText("再選択");
+    await expect(page.locator("#stats")).toContainText("Sample B");
     await page.locator('[data-side="home"]').tap();
     await expect(roster).toBeVisible();
     expect(calls).toEqual([...detailCalls, `${upstream}teams/12/roster`]);
@@ -1515,6 +1517,53 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(player).toBeFocused();
       expect(await position()).toEqual(before);
     }
+    // An opponent without an ID must not suppress this team's roster.
+    await page.route("**/api/games/2/players", async (route) => {
+      const r = await current.dispatchFetch(route.request().url());
+      const json = (await r.json()) as {
+        data: { away: { id: number | null }[] };
+      };
+      json.data.away[1].id = null;
+      await route.fulfill({ json });
+    });
+    const attempts: string[] = [];
+    await page.route("**/api/games/2/roster/*", (route) => {
+      attempts.push(route.request().url().split("/").pop() ?? "");
+      if (attempts.length === 1)
+        return route.fulfill({
+          status: 429,
+          headers: { "Retry-After": "120" },
+          json: { error: "limit" },
+        });
+      return route.fallback();
+    });
+    rosterChanged = false;
+    await empty.setOptions(options(true));
+    calls.length = 0;
+    await page.goto(origin);
+    await page.locator(".game").tap();
+    const notice = page.locator(".roster-notice");
+    const homeTab = page.locator('[data-side="home"]');
+    const awayTab = page.locator('[data-side="away"]');
+    await expect(notice).toContainText("上限");
+    await expect(page.locator('[data-player="1"]')).toBeVisible();
+    await awayTab.tap();
+    await expect(notice).toHaveCount(0);
+    await expect(page.locator("#stats")).toContainText("Sample B");
+    await page.clock.setFixedTime(new Date(now.getTime() + 119000));
+    await homeTab.tap();
+    await expect(notice).toBeVisible();
+    await page.clock.setFixedTime(new Date(now.getTime() + 121000));
+    expect(attempts).toEqual(["home"]);
+    await homeTab.tap();
+    await expect(roster).toBeVisible();
+    await expect(page.locator(".two-way")).toHaveCount(2);
+    await expect(notice).toHaveCount(0);
+    await awayTab.tap();
+    await homeTab.tap();
+    await expect(roster).toBeVisible();
+    expect(attempts).toEqual(["home", "home"]);
+    expect(calls).toEqual(detailCalls);
     expect(errors).toEqual([]);
     writeFileSync("bundle/tested.sha256", `${digest}\n`);
     console.log("workerd SHA-256", digest);
