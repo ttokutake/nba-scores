@@ -4,6 +4,8 @@ import {
   dateRange,
   japan,
   type Players,
+  type Profile,
+  sides,
   validDay,
 } from "../src/model.ts";
 import {
@@ -16,6 +18,7 @@ import {
   teamIds,
 } from "./adapter.ts";
 import { type AccessStore, PlayerAccess } from "./eligibility.ts";
+import { Portraits } from "./portraits.ts";
 import type { TwoWay } from "./two-way.ts";
 
 type Fixture = {
@@ -145,6 +148,7 @@ export class Gateway {
   // Only validated NBA fixtures can authorize a player lookup. Never store the feed on disk.
   private eligible = new Map<number, Fixture>();
   private access: PlayerAccess;
+  private portraits = new Portraits();
   private lock = Promise.resolve();
   private twoWay?: TwoWay;
   constructor(
@@ -330,7 +334,20 @@ export class Gateway {
   async handle(req: Request, key?: string) {
     const url = new URL(req.url);
     if (req.method !== "GET") return reply(error(405, "method"));
-    const target = !url.search && route(url.pathname, this.eligible);
+    const media = /^\/api\/players\/[1-9]\d{0,9}\/media$/.test(url.pathname);
+    const detail = url.pathname.match(
+      /^\/api\/games\/([1-9]\d{0,9})\/detail(?:\/(home|away))?$/,
+    );
+    const target =
+      !url.search &&
+      route(
+        detail
+          ? `/api/games/${detail[1]}/players`
+          : media
+            ? url.pathname.slice(0, -6)
+            : url.pathname,
+        this.eligible,
+      );
     if (!target) return reply(error(404, "route"));
     if (!key) return reply(error(503, "unconfigured"));
     const name = req.headers.get("X-Player-Name-Hash");
@@ -340,17 +357,79 @@ export class Gateway {
     if (id && !validDay(this.eligible.get(id)?.date ?? ""))
       return reply(error(404, "game"));
     if (target.date || target.game) this.twoWay?.startRefresh();
+    if (media) {
+      const hit = this.cache.get(target.path);
+      if (
+        !name ||
+        !hit ||
+        hit.expires <= Date.now() ||
+        hit.result.status !== 200
+      )
+        return reply(error(404, "media-miss"));
+      const { data: profile } = hit.result.body as { data: Profile };
+      if ((await nameDigest(profile.name)) !== name)
+        return reply(error(404, "changed"));
+      const result = await this.portraits.get(
+        profile,
+        hit.expires,
+        this.upstream,
+      );
+      return result
+        ? reply({
+            status: 200,
+            body: { data: result.data },
+            reuseUntil: result.expires,
+          })
+        : reply(error(503, "media"));
+    }
+    const result = await this.cached(target, key);
+    if (target.playerId && name && result.status === 200) {
+      const { data } = result.body as { data: { name: string } };
+      if ((await nameDigest(data.name)) !== name)
+        return reply(error(404, "changed"));
+    }
+    if (!detail || result.status !== 200) return reply(result);
+
+    // Validate the box first. Missing IDs or quota failure must not fan out.
+    const body = result.body as { data: Players };
+    if (!id || this.eligible.get(id) !== target.fixture)
+      return reply(error(404, "game"));
+    const parts = await Promise.all(
+      sides.map(async (side) => {
+        const rows = body.data[side];
+        if (
+          (detail[2] && detail[2] !== side) ||
+          !rows.length ||
+          rows.some((row) => row.id === null)
+        )
+          return;
+        const roster = route(`/api/games/${id}/roster/${side}`, this.eligible);
+        if (roster) return this.cached(roster, key);
+      }),
+    );
+    // Each side keeps its own deadline, error and retry policy. Never cache the bundle.
+    const rosters: Record<string, unknown> = {};
+    for (const [i, part] of parts.entries()) {
+      if (!part) continue;
+      rosters[sides[i]] = {
+        ...(part.body as object),
+        seconds: Math.max(
+          0,
+          Math.floor(((part.reuseUntil ?? 0) - Date.now()) / 1000),
+        ),
+        retryAfter: part.retry,
+        twoWayStatus: part.twoWayStatus?.(),
+      };
+    }
+    return reply({ ...result, body: { ...body, rosters } });
+  }
+  private async cached(
+    target: NonNullable<ReturnType<typeof route>>,
+    key: string,
+  ): Promise<Result> {
     const cacheKey = target.cacheKey ?? target.path;
     const hit = this.cache.get(cacheKey);
-    const send = async (result: Result) => {
-      if (target.playerId && name && result.status === 200) {
-        const { data } = result.body as { data: { name: string } };
-        if ((await nameDigest(data.name)) !== name)
-          return reply(error(404, "changed"));
-      }
-      return reply(result);
-    };
-    if (hit && hit.expires > Date.now()) return send(hit.result);
+    if (hit && hit.expires > Date.now()) return hit.result;
     let work = this.pending.get(cacheKey);
     if (!work) {
       work = this.load(target, key)
@@ -362,7 +441,7 @@ export class Gateway {
         .finally(() => this.pending.delete(cacheKey));
       this.pending.set(cacheKey, work);
     }
-    return send(await work);
+    return work;
   }
 }
 export function memoryGateway(upstream?: typeof fetch) {

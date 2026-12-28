@@ -300,13 +300,91 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     `1610612757,00,${season},50,New Alexander-Washington,1`,
     `1610612757,00,${season},51,Alex Smith,1`,
   ].join("\n");
+  const queries = { people: 0, photos: 0 };
   const external: string[] = [];
   let releaseAvailable = false;
   let rosterChanged = false;
   let legacyTab = false;
+  let missingAway = false;
   const outboundService = async (req: Request) => {
     if (!req.url.startsWith(upstream)) {
       expect(req.headers.has("X-Api-Key")).toBe(false);
+      const url = new URL(req.url);
+      if (
+        url.origin === "https://www.wikidata.org" ||
+        url.origin === "https://commons.wikimedia.org"
+      ) {
+        expect(req.headers.get("User-Agent")).toContain("NBA-Scores");
+        expect(url.searchParams.get("maxlag")).toBe("5");
+        const headers = { "Cache-Control": "public, max-age=3600" };
+        const file = "Sample Player 2025.jpg";
+        const claim = (value: unknown) => [
+          { rank: "normal", mainsnak: { datavalue: { value } } },
+        ];
+        if (url.origin === "https://www.wikidata.org") {
+          const name = url.searchParams.get("titles")?.split("|")[0];
+          if (
+            name !== "Sample Player" &&
+            name !== "New Alexander-Washington" &&
+            name !== "Sample B"
+          )
+            return new Reply(null, { status: 404 });
+          queries.people++;
+          const hasPhoto = name === "Sample Player";
+          return Reply.json(
+            {
+              entities: {
+                [hasPhoto
+                  ? "Q32860369"
+                  : name === "Sample B"
+                    ? "Q27662581"
+                    : "Q133066148"]: {
+                  sitelinks: { enwiki: { title: name } },
+                  claims: {
+                    P31: claim({ id: "Q5" }),
+                    P106: claim({ id: "Q3665646" }),
+                    P3647: claim(
+                      hasPhoto
+                        ? "1628983"
+                        : name === "Sample B"
+                          ? "1627936"
+                          : "123",
+                    ),
+                    P18: hasPhoto ? claim(file) : [],
+                  },
+                },
+              },
+            },
+            { headers },
+          );
+        }
+        queries.photos++;
+        return Reply.json(
+          {
+            query: {
+              pages: [
+                {
+                  title: `File:${file}`,
+                  imageinfo: [
+                    {
+                      thumburl: `https://thumb.wikimedia.org/wikipedia/commons/thumb/1/12/Sample_Player_2025.jpg/250px-Sample_Player_2025.jpg?w=${page.viewportSize()?.width}`,
+                      extmetadata: {
+                        Artist: { value: "Example" },
+                        LicenseShortName: { value: "CC BY-SA 4.0" },
+                        LicenseUrl: {
+                          value:
+                            "https://creativecommons.org/licenses/by-sa/4.0/",
+                        },
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+          { headers },
+        );
+      }
       external.push(req.url);
       if (!releaseAvailable) return new Reply(null, { status: 503 });
       if (
@@ -345,6 +423,10 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         headers: { "Retry-After": "3600" },
       });
     const data = fixture(path, rosterChanged);
+    if (missingAway && path === "games/2/players" && data) {
+      const box = data.data as { away: { player: { id?: number } }[] };
+      delete box.away[1].player.id;
+    }
     return data
       ? Reply.json({ ...data, internal: "sensitive" })
       : new Reply("sensitive", { status: 500 });
@@ -454,7 +536,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     ).toBe(404);
     expect((await mf.dispatchFetch(`${origin}/about`)).status).toBe(404);
     expect(calls).toHaveLength(0);
-    const queries = { people: 0, photos: 0 };
+
     page.on("pageerror", (e) => errors.push(e.message));
     await page.clock.setFixedTime(new Date(`${yesterday}T03:00:00Z`));
     await page.route("**/*", async (route) => {
@@ -470,84 +552,6 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
             "base64",
           ),
-        });
-      }
-      if (
-        url.origin === "https://www.wikidata.org" ||
-        url.origin === "https://commons.wikimedia.org"
-      ) {
-        const headers = {
-          "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Headers": "Api-User-Agent",
-        };
-        if (route.request().method() === "OPTIONS")
-          return route.fulfill({ status: 204, headers });
-        const file = "Sample Player 2025.jpg";
-        const claim = (value: unknown) => [
-          { rank: "normal", mainsnak: { datavalue: { value } } },
-        ];
-        if (url.origin === "https://www.wikidata.org") {
-          const name = url.searchParams.get("titles")?.split("|")[0];
-          if (
-            name !== "Sample Player" &&
-            name !== "New Alexander-Washington" &&
-            name !== "Sample B"
-          )
-            return route.abort();
-          queries.people++;
-          const hasPhoto = name === "Sample Player";
-          return route.fulfill({
-            headers,
-            json: {
-              entities: {
-                [hasPhoto
-                  ? "Q32860369"
-                  : name === "Sample B"
-                    ? "Q27662581"
-                    : "Q133066148"]: {
-                  sitelinks: { enwiki: { title: name } },
-                  claims: {
-                    P31: claim({ id: "Q5" }),
-                    P106: claim({ id: "Q3665646" }),
-                    P3647: claim(
-                      hasPhoto
-                        ? "1628983"
-                        : name === "Sample B"
-                          ? "1627936"
-                          : "123",
-                    ),
-                    P18: hasPhoto ? claim(file) : [],
-                  },
-                },
-              },
-            },
-          });
-        }
-        queries.photos++;
-        return route.fulfill({
-          headers,
-          json: {
-            query: {
-              pages: [
-                {
-                  title: `File:${file}`,
-                  imageinfo: [
-                    {
-                      thumburl: `https://thumb.wikimedia.org/wikipedia/commons/thumb/1/12/Sample_Player_2025.jpg/250px-Sample_Player_2025.jpg?w=${page.viewportSize()?.width}`,
-                      extmetadata: {
-                        Artist: { value: "Example" },
-                        LicenseShortName: { value: "CC BY-SA 4.0" },
-                        LicenseUrl: {
-                          value:
-                            "https://creativecommons.org/licenses/by-sa/4.0/",
-                        },
-                      },
-                    },
-                  ],
-                },
-              ],
-            },
-          },
         });
       }
       if (url.origin === "https://thumb.wikimedia.org") {
@@ -573,6 +577,10 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         );
       }
       let body = await r.text();
+      if (url.pathname.endsWith("/detail") && r.ok)
+        expect(JSON.parse(body).rosters.home.twoWayStatus).toBe(
+          releaseAvailable ? "matched" : "csv-503",
+        );
       if (
         url.pathname === games &&
         page.viewportSize()?.width === 390 &&
@@ -597,6 +605,21 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       ).toBe(true);
+    const checkRowColors = async () => {
+      const mismatches = await page.evaluate(() =>
+        Array.from(document.querySelectorAll("tbody tr"))
+          .filter((row) => {
+            const expected = row.matches(":nth-child(even)")
+              ? "rgb(244, 245, 247)"
+              : "rgb(255, 255, 255)";
+            return Array.from(row.children).some(
+              (cell) => getComputedStyle(cell).backgroundColor !== expected,
+            );
+          })
+          .map((row) => row.textContent),
+      );
+      expect(mismatches).toEqual([]);
+    };
     const currentTab = page.locator('nav [aria-current="page"]');
     const removed = page.getByRole("button", { name: /^(今日|更新)$/ });
     for (const width of [320, 390, 768]) {
@@ -745,7 +768,27 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         await expect(main.getByText("Arena", { exact: true })).toBeVisible();
       await expect(main).not.toContainText("REB はリバウンド");
       await expect(removed).toHaveCount(0);
-      await page.reload();
+      // Hold the schedule across paints so a transient calendar can't escape detection.
+      let resume!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      await page.route(
+        `**${games}`,
+        async (route) => {
+          await pending;
+          await route.fallback();
+        },
+        { times: 1 },
+      );
+      try {
+        await page.reload();
+        await expect(main.getByRole("status")).toBeVisible();
+        await expect(main).toHaveAccessibleName("試合詳細");
+        await expect(main.locator(".calendar")).toHaveCount(0);
+      } finally {
+        resume();
+      }
       await expect(
         stats.getByRole("columnheader", { name: "POS ポジション" }),
       ).toBeVisible();
@@ -892,6 +935,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(last).toBeInViewport({ ratio: 0.95 });
       expect(await left()).toBe(start);
       await fits();
+      await checkRowColors();
       const checkSpacing = async (key: string) => {
         const metrics = await rows
           .locator(`.ratio.${key}`)
@@ -961,6 +1005,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         .poll(() => scroll.evaluate((e) => e.scrollLeft))
         .toBeGreaterThan(0);
       await fits();
+      await checkRowColors();
       await page.goBack();
       await expect(main).toHaveAccessibleName("日程・結果");
       await expect(currentTab).toHaveText("日程・結果");
@@ -1003,13 +1048,20 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "ティンバーウルブズ",
       );
       await fits();
+      await checkRowColors();
       await tabs.last().tap();
       await expect(tabs.last()).toHaveAttribute("aria-pressed", "true");
       await expect(page.locator(".rank tbody")).toContainText("セルティックス");
       await expect(rankLogos).toHaveCount(15);
       await fits();
+      await checkRowColors();
       await tabs.first().tap();
       await expect(page.locator(".rank tbody")).toContainText("ウォリアーズ");
+      await page.goto(`${origin}/#games/${date}/999`);
+      await expect(main).toContainText("指定された試合が見つかりません");
+      await expect(main.locator(".calendar")).toHaveCount(0);
+      await page.getByRole("link", { name: "日程・結果" }).tap();
+      await expect(page.getByLabel("日付を選択")).toHaveValue(date);
     }
     expect(calls.filter((url) => url.endsWith("/roster"))).toEqual([
       `${upstream}teams/31/roster`,
@@ -1028,25 +1080,32 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     await page.goto(origin);
     await expect(page.locator(".game")).toBeVisible();
     expect(calls).toEqual([upstream + datePath(0)]);
+    const requests: string[] = [];
+    page.on("request", (r) => {
+      const url = new URL(r.url());
+      if (url.pathname.startsWith("/api/games/2/")) requests.push(url.pathname);
+    });
     await page.locator(".game").tap();
     const roster = page.locator(".roster").first();
     await expect(roster).toBeVisible();
-    const detailCalls = [datePath(0), "games/2/players", "teams/31/roster"].map(
-      (path) => upstream + path,
-    );
+    const detailCalls = [
+      datePath(0),
+      "games/2/players",
+      "teams/31/roster",
+      "teams/12/roster",
+    ].map((path) => upstream + path);
     expect(calls).toEqual(detailCalls);
-    const awayFailed = page.waitForResponse((r) =>
-      r.url().endsWith("/roster/away"),
-    );
+
     await page.locator('[data-side="away"]').tap();
-    expect((await awayFailed).status()).toBe(502);
+
     await expect(page.locator(".roster-notice")).toContainText("再選択");
     await expect(page.locator("#stats")).toContainText("Sample B");
     await page.locator('[data-side="home"]').tap();
     await expect(roster).toBeVisible();
-    expect(calls).toEqual([...detailCalls, `${upstream}teams/12/roster`]);
+    expect(calls).toEqual(detailCalls);
     await page.goBack();
     await expect(page.locator(".game")).toBeVisible();
+    expect(requests).toEqual(["/api/games/2/detail"]);
     await cold();
     await page.locator(".game").tap();
     await expect(roster).toBeVisible();
@@ -1123,6 +1182,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "CC BY 4.0",
       ]);
       await fits();
+      await checkRowColors();
       const table = page.locator("#stats");
       await table.evaluate((el) => {
         el.scrollLeft = el.scrollWidth;
@@ -1136,10 +1196,11 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(note).toBeVisible();
     }
     expect(external).toHaveLength(2);
-    expect(calls).toEqual([...detailCalls, `${upstream}teams/12/roster`]);
+    expect(calls).toEqual(detailCalls);
     const modal = page.getByRole("dialog");
     for (const width of [320, 390, 768]) {
       await page.setViewportSize({ width, height: 700 });
+      if (width !== 320) await page.reload(); // Cold browser tab, warm shared metadata.
       const baseline = { ...queries };
       const open = page.locator('[data-player="1"]');
       const failed =
@@ -1150,7 +1211,35 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
               timeout: 5000,
             })
           : undefined;
+      // Hold the metadata lookup until the profile and its reserved photo slot paint.
+      let releaseMetadata!: () => void;
+      const lookup = new Promise<void>((resolve) => {
+        releaseMetadata = resolve;
+      });
+      await page.route(
+        "**/api/players/1/media",
+        async (route) => {
+          await lookup;
+          await route.fallback();
+        },
+        { times: 1 },
+      );
+      const profileLayout = () =>
+        modal.locator(".bio b, .portrait, .seasons").evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const { x, y, width } = node.getBoundingClientRect();
+            return { x, y, width };
+          }),
+        );
       await open.tap();
+      const initial = await (async () => {
+        try {
+          await expect(modal.locator(".portrait svg")).toBeVisible();
+          return await profileLayout();
+        } finally {
+          releaseMetadata();
+        }
+      })();
       await failed;
       await expect(modal).toHaveAccessibleName("Sample Player");
       const seasons = modal.getByRole("table", {
@@ -1214,6 +1303,14 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(
         splits.first().getByRole("cell", { name: "レギュラーシーズン" }),
       ).toBeVisible();
+      for (const [row, textColor, fill] of [
+        [0, "rgb(29, 66, 138)", "rgb(239, 243, 251)"],
+        [2, "rgb(156, 25, 53)", "rgb(252, 236, 240)"],
+      ] as const) {
+        const badge = splits.nth(row).locator("[data-stage]");
+        await expect(badge).toHaveCSS("color", textColor);
+        await expect(badge).toHaveCSS("background-color", fill);
+      }
       await expect(splits.first().locator("td")).toHaveText([
         "RS",
         "34",
@@ -1334,7 +1431,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         await expect(
           bio.getByRole("img", { name: "Sample Player" }),
         ).toHaveAccessibleDescription(/画像は.*Example.*CC BY-SA 4.0/);
-        await expect(credits.locator("p").first()).toContainText(
+        await expect(credits.locator("#photo-credit")).toContainText(
           "画像はWikimedia Commonsより · Example",
         );
         await expect(
@@ -1352,7 +1449,12 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       } else {
         await expect(modal.locator("img")).toHaveCount(0);
         await expect(credits.locator("p")).toHaveCount(2);
+        await expect(bio.locator(".portrait svg")).toBeVisible();
       }
+      expect(await profileLayout()).toEqual(initial);
+      const slot = await bio.locator(".portrait").boundingBox();
+      expect(slot?.width).toBeGreaterThan(130);
+      expect(slot?.x).toBeGreaterThan(initial[0].x + initial[0].width);
       await credits.scrollIntoViewIfNeeded();
       await expect(credits).toBeInViewport({ ratio: 1 });
       await credits.getByRole("link").last().focus();
@@ -1399,6 +1501,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
           overflow: [],
         });
       }
+      await checkRowColors();
       await page.goBack();
       await expect(modal).toHaveCount(0);
       const added = page.locator('[data-player="100"]');
@@ -1419,8 +1522,8 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(credits.locator("p")).toHaveCount(1);
       await expect(credits).toContainText("ドラフト情報は");
       expect(queries).toEqual({
-        people: baseline.people + 2,
-        photos: baseline.photos + 1,
+        people: baseline.people + (width === 320 ? 2 : 0),
+        photos: baseline.photos + (width === 320 ? 1 : 0),
       });
       await expect(modal.locator(".bio")).not.toContainText(
         /生年月日|出生地|出身国|歳/,
@@ -1536,23 +1639,18 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       expect(await position()).toEqual(before);
     }
     // An opponent without an ID must not suppress this team's roster.
-    await page.route("**/api/games/2/players", async (route) => {
+    missingAway = true;
+    const attempts: string[] = [];
+    await page.route("**/api/games/2/detail", async (route) => {
       const r = await current.dispatchFetch(route.request().url());
-      const json = (await r.json()) as {
-        data: { away: { id: number | null }[] };
-      };
-      json.data.away[1].id = null;
+      const json = (await r.json()) as { rosters: Record<string, unknown> };
+      expect(json.rosters.away).toBeUndefined();
+      attempts.push("home");
+      json.rosters.home = { error: "limit", retryAfter: 120 };
       await route.fulfill({ json });
     });
-    const attempts: string[] = [];
     await page.route("**/api/games/2/roster/*", (route) => {
       attempts.push(route.request().url().split("/").pop() ?? "");
-      if (attempts.length === 1)
-        return route.fulfill({
-          status: 429,
-          headers: { "Retry-After": "120" },
-          json: { error: "limit" },
-        });
       return route.fallback();
     });
     rosterChanged = false;
@@ -1581,7 +1679,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     await homeTab.tap();
     await expect(roster).toBeVisible();
     expect(attempts).toEqual(["home", "home"]);
-    expect(calls).toEqual(detailCalls);
+    expect(calls).toEqual(detailCalls.slice(0, 3));
     expect(errors).toEqual([]);
     writeFileSync("bundle/tested.sha256", `${digest}\n`);
     console.log("workerd SHA-256", digest);

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test, vi } from "vitest";
+import { type Budget, Gateway } from "../server/api.ts";
 import { indexRoster, TwoWay, type TwoWayStore } from "../server/two-way.ts";
 
 const now = Date.parse("2026-12-27T01:00:00Z");
@@ -30,31 +31,35 @@ function mock(initial?: Parameters<TwoWayStore["put"]>[1]) {
     limited: false,
     policy: "",
   };
-  const start = () =>
-    new TwoWay(storage, async (url) => {
-      config.calls++;
-      if (config.fail) throw Error("offline");
-      if (config.limited)
-        return new Response(null, {
-          status: 429,
-          headers: { "Retry-After": "7200" },
+  const start = (background?: (task: Promise<void>) => void) =>
+    new TwoWay(
+      storage,
+      async (url) => {
+        config.calls++;
+        if (config.fail) throw Error("offline");
+        if (config.limited)
+          return new Response(null, {
+            status: 429,
+            headers: { "Retry-After": "7200" },
+          });
+        if (
+          url !==
+          "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nba_stats_rosters/rosters_2027.csv"
+        )
+          throw Error("unexpected request");
+        return new Response(config.csv, {
+          headers: {
+            "Cache-Control": config.policy,
+            "Last-Modified": new Date(config.updated).toUTCString(),
+            "Content-Length": String(
+              Buffer.byteLength(config.csv) + Number(config.corrupt),
+            ),
+            "Content-Disposition": "attachment; filename=rosters_2027.csv",
+          },
         });
-      if (
-        url !==
-        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nba_stats_rosters/rosters_2027.csv"
-      )
-        throw Error("unexpected request");
-      return new Response(config.csv, {
-        headers: {
-          "Cache-Control": config.policy,
-          "Last-Modified": new Date(config.updated).toUTCString(),
-          "Content-Length": String(
-            Buffer.byteLength(config.csv) + Number(config.corrupt),
-          ),
-          "Content-Disposition": "attachment; filename=rosters_2027.csv",
-        },
-      });
-    });
+      },
+      background,
+    );
   return { config, start, saved: () => JSON.stringify(entry) };
 }
 beforeEach(() => {
@@ -235,4 +240,103 @@ test("recover from the old REST 403, limit redirects to the public asset host", 
   await blocked.refresh();
   assert.equal(blocked.status(), "redirect");
   assert.equal(calls, 1);
+});
+
+test("detail reassembles fresh components across box, 2W, away and no-store boundaries", async () => {
+  const { config, start } = mock();
+  config.updated = now - 36 * hour + 15000;
+  let pending: Promise<void> | undefined;
+  const source = start((task) => {
+    pending = task;
+  });
+  let quota: Budget | undefined;
+  let boxes = 0,
+    home = 0,
+    away = 0;
+  const day = "2026-12-27";
+  const gateway = new Gateway(
+    {
+      get: async () => quota,
+      put: async (_, b) => {
+        quota = b;
+      },
+    },
+    async (url) => {
+      const path = new URL(String(url)).pathname;
+      const json = (body: object, policy: string) =>
+        Response.json(
+          { success: true, ...body },
+          { headers: { "Cache-Control": policy } },
+        );
+      if (path.endsWith(day))
+        return json(
+          {
+            date: day,
+            tz: "Asia/Tokyo",
+            data: [
+              {
+                id: 1,
+                league: { slug: "nba" },
+                start: new Date(now).toISOString(),
+                status: "Q1",
+                home: { abbreviation: "WAS" },
+                away: { abbreviation: "OKC" },
+              },
+            ],
+          },
+          "max-age=900",
+        );
+      if (path.endsWith("/players"))
+        return json(
+          {
+            game: { id: 1 },
+            data: {
+              home: [{ player: { id: 401, name: p.name }, pts: ++boxes }],
+              away: [{ player: { id: 7, name: "Visitor" } }],
+            },
+          },
+          boxes === 1 ? "max-age=10" : "max-age=60",
+        );
+      if (path.endsWith("/34/roster")) {
+        home++;
+        return json({ team: { id: 34 }, data: [p] }, "max-age=120");
+      }
+      assert.ok(path.endsWith("/15/roster"));
+      return json(
+        {
+          team: { id: 15 },
+          data: [{ team_id: 15, id: 7, name: `Visitor ${++away}` }],
+        },
+        away === 1 ? "max-age=20" : "no-store",
+      );
+    },
+    source,
+  );
+  const get = (path: string) =>
+    gateway.handle(new Request(`https://nba.test/api/games/${path}`), "test");
+  await get(day);
+  await pending;
+  config.fail = true;
+  for (const [second, points, visitor] of [
+    [0, 1, 1],
+    [10, 2, 1],
+    [15, 2, 1],
+    [20, 2, 2],
+    [21, 2, 3],
+  ]) {
+    vi.setSystemTime(now + second * 1000);
+    const response = await get("1/detail");
+    const { data, rosters } = await response.json();
+    await pending;
+    assert.equal(response.status, 200);
+    assert.deepEqual([boxes, home, away], [points, 1, visitor]);
+    assert.equal(data.home[0].pts, points);
+    assert.equal(rosters.home.data.members[0].id, p.id);
+    assert.equal(rosters.home.seconds, 120 - second);
+    assert.equal(rosters.away.data.members[0].name, `Visitor ${visitor}`);
+    assert.equal(rosters.away.seconds, Math.max(0, 20 - second));
+    assert.equal(config.calls, second < 15 ? 1 : 2);
+    if (second < 15) assert.deepEqual(rosters.home.data.twoWay.ids, [p.id]);
+    else assert.equal(rosters.home.data.twoWay, undefined);
+  }
 });

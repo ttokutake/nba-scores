@@ -1,7 +1,9 @@
 import { addHistory, type SeasonLine } from "./career.ts";
 import { portrait, wikiPlayer } from "./commons.ts";
+import { draftPick } from "./draft.ts";
 import { nameDigest } from "./identity.ts";
 import {
+  type Code,
   codes,
   dateRange,
   type Game,
@@ -66,10 +68,12 @@ function teamLogo(logo: string | null) {
     ? `<img class="logo" src="${esc(logo)}" width="18" height="18" alt="" referrerpolicy="no-referrer" loading="lazy">`
     : "";
 }
+const teamName = (code: Code) =>
+  code === "POR" ? "トレイル<wbr>ブレイザーズ" : teams[code];
 function card(g: Game, view: "list" | "detail") {
   const club = (s: Side) => {
     const { code, logo } = g[s];
-    return `<span class="team">${teamLogo(logo)}<span><b>${code}</b>${code === "POR" ? "トレイル<wbr>ブレイザーズ" : teams[code]}</span></span>`;
+    return `<span class="team">${teamLogo(logo)}<span><b>${code}</b>${teamName(code)}</span></span>`;
   };
   const score =
     g.home.score !== null ||
@@ -210,7 +214,7 @@ function seasonRow(r: SeasonLine) {
   ]
     .map((value) => `<td>${value}</td>`)
     .join("");
-  return `<tr><th scope="row">${esc(r.season)}${r.team ? `<small>${esc(r.team)}${r.historical ? '<span aria-describedby="career-credit">※</span>' : ""}</small>` : ""}</th><td aria-label="${label}">${stage}</td>${cells}</tr>`;
+  return `<tr><th scope="row">${esc(r.season)}${r.team ? `<small>${esc(r.team)}${r.historical ? '<span aria-describedby="career-credit">※</span>' : ""}</small>` : ""}</th><td aria-label="${label}"><span data-stage="${stage}">${stage}</span></td>${cells}</tr>`;
 }
 function seasonTable(rows: SeasonLine[]) {
   if (!rows.length) return "";
@@ -219,11 +223,7 @@ function seasonTable(rows: SeasonLine[]) {
  <table class="seasons" aria-label="シーズン成績 1試合平均"><thead><tr><th>シーズン</th><th>区分</th><th aria-label="GP 出場試合数">GP</th>${statHeaders("season")}</tr></thead><tbody>${rows.map(seasonRow).join("")}</tbody></table></div>`;
 }
 function profileContent(p: Profile) {
-  const basic = [
-    p.team ? teams[p.team] : "",
-    p.jersey ? `#${p.jersey}` : "",
-    p.position,
-  ]
+  const basic = [p.jersey ? `#${p.jersey}` : "", p.position]
     .filter(Boolean)
     .map(esc)
     .join(" · ");
@@ -236,10 +236,17 @@ function profileContent(p: Profile) {
         `<tr><th scope="row"><time datetime="${r.day}" aria-label="${r.day}">${r.day.slice(5).replace("-", "/")}</time><small>${r.opponent ?? "–"} ${r.result}${r.dnp ? " 欠場" : ""}</small></th>${gameCells(r, true)}</tr>`,
     )
     .join("");
-  return `<div class="bio"><div>${basic ? `<b>${basic}</b>` : ""}${bio ? `<p>${bio}</p>` : ""}
- ${p.birthDate ? `<p><small>生年月日</small><time datetime="${esc(p.birthDate)}">${esc(p.birthDate.replaceAll("-", "/"))}</time>（${p.age}歳）</p>` : ""}
+  return `<div class="bio"><div>
+ ${p.team ? `<b>${teamName(p.team)}</b>` : ""}${basic ? `<b>${basic}</b>` : ""}${bio ? `<p>${bio}</p>` : ""}
+ ${p.birthDate ? `<p><small>生年月日</small><time datetime="${esc(p.birthDate)}">${esc(p.birthDate.replaceAll("-", "/"))}</time><span>（${p.age}歳）</span></p>` : ""}
  ${p.birthPlace ? `<p><small>出生地</small>${esc(p.birthPlace)}</p>` : ""}
  ${p.country ? `<p><small>出身国</small>${esc(p.country)}</p>` : ""}
+ <div class="draft"></div>
+ </div>
+ <div class="portrait">
+   <svg aria-hidden="true" viewBox="0 0 64 64" width="56" height="56" fill="currentColor">
+     <circle cx="32" cy="21" r="12"/><path d="M8 56a24 19 0 0 1 48 0Z"/>
+   </svg>
  </div></div>
  <div class="season-section">${seasonTable(p.seasons)}</div>
  ${
@@ -260,6 +267,28 @@ function hideProfile() {
   profileRequest?.abort();
   dialog.close();
   dialog.replaceChildren();
+}
+async function mediaFor(p: Profile, signal: AbortSignal) {
+  // A non-shareable or evicted profile still supports the original direct lookup.
+  if (details.get(`players/${p.id}`)?.data === p) {
+    const result = await read(
+      `players/${p.id}/media`,
+      signal,
+      await nameDigest(p.name),
+    );
+    if (result.ok) {
+      const { person, photo } = result.data;
+      return {
+        person,
+        photo,
+        draft: person ? draftPick(person.qid) : undefined,
+        files: [],
+      };
+    }
+    if (result.error !== "media-miss") return;
+  }
+  const info = await wikiPlayer(p.name, signal, p.birthDate);
+  if (info) return { ...info, photo: undefined };
 }
 function showProfile(button: HTMLButtonElement, recheck = false) {
   const id = button.dataset.player;
@@ -326,15 +355,14 @@ function showProfile(button: HTMLButtonElement, recheck = false) {
       const credits = document.createElement("footer");
       credits.setAttribute("aria-label", "出典とライセンス");
       const lookup = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
-      wikiPlayer(p.name, lookup, p.birthDate)
+      mediaFor(p, lookup)
         .then((info) => {
           if (!info || lookup.aborted) return;
           const { draft, files } = info;
           if (draft) {
-            const line = document.createElement("p");
+            const line = element(".bio .draft");
             line.setAttribute("aria-describedby", "draft-credit");
-            line.innerHTML = `<small>ドラフト</small>${draft.year}年 ${draft.round}巡目 全体${draft.pick}位（${draft.team}指名）`;
-            content.querySelector(".bio > div")?.append(line);
+            line.innerHTML = `<small>ドラフト</small>${draft.year}年 ${draft.round}巡目 <br>全体${draft.pick}位<span>（${draft.team}指名）</span>`;
             credits.innerHTML = `<p id="draft-credit">ドラフト情報は<a href="https://en.wikipedia.org/w/index.php?oldid=${draft.revision}" target="_blank" rel="noreferrer">英語版Wikipedia寄稿者</a>の指名表を加工 · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" aria-label="ドラフトデータの CC BY-SA 4.0">CC BY-SA 4.0</a></p>`;
             content.append(credits);
           }
@@ -358,6 +386,7 @@ function showProfile(button: HTMLButtonElement, recheck = false) {
               .catch(() => {}); // A missing offline chunk must not disrupt the profile.
           }
           if (files.length) return portrait(files, lookup);
+          return info.photo;
         })
         .then((photo) => {
           if (!photo || signal.aborted) return;
@@ -367,11 +396,11 @@ function showProfile(button: HTMLButtonElement, recheck = false) {
           img.onload = () => {
             if (signal.aborted) return;
             img.setAttribute("aria-describedby", "photo-credit");
-            content.querySelector(".bio")?.prepend(img);
+            content.querySelector(".portrait")?.replaceChildren(img);
             const credit = document.createElement("p");
             credit.id = "photo-credit";
             credit.innerHTML = `画像は<a rel="noreferrer" target="_blank" href="${esc(photo.source)}">Wikimedia Commons</a>より · ${esc(photo.author)} · <a rel="noreferrer" target="_blank" href="${esc(photo.terms)}" aria-label="画像の ${esc(photo.license)}">${esc(photo.license)}</a>`;
-            credits.prepend(credit);
+            credits.append(credit);
             if (!credits.isConnected) content.append(credits);
           };
           img.src = photo.url;
@@ -451,12 +480,39 @@ function notice(code: string, rank: boolean) {
 }
 // Reuse only details from the current schedule in this tab. A reload starts fresh.
 const details = new Map<string, { expires: number; data: unknown }>();
-async function read(path: string, signal: AbortSignal, nameHash?: string) {
+type Included = Partial<
+  Record<
+    Side,
+    {
+      data?: { members: RosterPlayer[]; twoWay?: ContractLabels };
+      error?: string;
+      retryAfter?: number;
+      seconds: number;
+    }
+  >
+>;
+async function read(
+  path: string,
+  signal: AbortSignal,
+  nameHash?: string,
+  game?: Game,
+) {
   const start = Date.now();
   const hit = details.get(path);
   if (hit && hit.expires > start)
     return { ok: true, data: hit.data, error: undefined };
-  const response = await fetch(`/api/${path}`, {
+  if (hit) details.delete(path);
+  let endpoint = path;
+  if (game) {
+    const needed = sides.filter(
+      (team) =>
+        (details.get(`games/${game.id}/roster/${team}`)?.expires ?? 0) <=
+          start && (rosterFailures.get(game[team].code)?.until ?? 0) <= start,
+    );
+    if (needed.length)
+      endpoint = `games/${game.id}/detail${needed.length === 1 ? `/${needed[0]}` : ""}`;
+  }
+  const response = await fetch(`/api/${endpoint}`, {
     signal,
     headers: nameHash ? { "X-Player-Name-Hash": nameHash } : {},
   });
@@ -470,25 +526,36 @@ async function read(path: string, signal: AbortSignal, nameHash?: string) {
         Number(response.headers.get("Retry-After")) || 60,
       ),
     };
-  const { data, error } = await response.json();
+  const { data, error, rosters } = await response.json();
+  if (game && rosters && response.ok && !signal.aborted) {
+    for (const team of sides) {
+      const item = rosters[team];
+      if (item?.data && item.seconds > 0)
+        details.set(`games/${game.id}/roster/${team}`, {
+          expires: start + item.seconds * 1000,
+          data: item.data,
+        });
+    }
+  }
   const seconds = Number(response.headers.get("X-Reuse-Seconds"));
   if (response.ok && !signal.aborted && seconds > 0)
     details.set(path, { expires: start + seconds * 1000, data });
-  return { ok: response.ok, data, error };
+  return { ok: response.ok, data, error, rosters };
 }
 async function load<T>(
   path: string,
   element: HTMLElement,
-  show: (value: T) => void,
+  show: (value: T, rosters?: Included) => void,
   rank = false,
   recoverGame = false,
+  game?: Game,
 ) {
   const { signal } = request;
   element.innerHTML = '<p role="status">読み込み中…</p>';
   try {
-    const body = await read(path, signal);
+    const body = await read(path, signal, undefined, game);
     if (signal.aborted) return;
-    if (body.ok) show(body.data);
+    if (body.ok) show(body.data, body.rosters);
     // A sleeping Durable Object may have lost its in-memory game list.
     else if (recoverGame && body.error === "game") render(true);
     else element.innerHTML = notice(body.error, rank);
@@ -513,6 +580,7 @@ async function rosterRows(
   team: Side,
   recorded: Player[],
   signal: AbortSignal,
+  included?: Included[Side],
 ): Promise<ExtraRows | string> {
   const path = `games/${game.id}/roster/${team}`;
   const code = game[team].code;
@@ -527,7 +595,9 @@ async function rosterRows(
     return message;
   }
   try {
-    const response = await read(path, signal);
+    const response = included
+      ? { ...included, ok: !!included.data }
+      : await read(path, signal);
     if (response.error === "limit")
       return failure(
         "ロスターの取得上限です。時間をおいてチーム名を再選択してください。",
@@ -625,8 +695,6 @@ function detail(g: Game, recoverGame: boolean) {
         `<button data-side="${s}" aria-pressed="${side === s}">${teams[g[s].code]}</button>`,
     )
     .join("");
-  app.removeAttribute("aria-labelledby");
-  app.setAttribute("aria-label", "試合詳細");
   app.innerHTML = `
     <section class="detail">
       <p>${label(date)}　${g.time} 開始</p>
@@ -643,11 +711,20 @@ function detail(g: Game, recoverGame: boolean) {
   load<Players>(
     `games/${g.id}/players`,
     box,
-    (data) => {
+    (data, included) => {
       box.innerHTML = `<div class="switch">${toggles}</div><div id="stats" role="region" aria-label="選手成績の横スクロール" tabindex="0"></div>`;
       const stats = element("#stats");
       const recorded = [...data.home, ...data.away];
       const rosters: Partial<Record<Side, ReturnType<typeof rosterRows>>> = {};
+      for (const team of sides) {
+        const part = included?.[team];
+        if (!part) continue;
+        const ready = rosterRows(g, team, recorded, request.signal, part);
+        rosters[team] = ready;
+        ready.then((extra) => {
+          if (typeof extra === "string") delete rosters[team];
+        });
+      }
       let display: AbortController | undefined;
       const showPlayers = () => {
         display?.abort();
@@ -688,6 +765,7 @@ function detail(g: Game, recoverGame: boolean) {
     },
     false,
     recoverGame,
+    g,
   );
 }
 
@@ -710,17 +788,22 @@ function render(refresh = false) {
     date = route[1];
     games = undefined;
   }
-  const selected = Number(route?.[2]);
-  app.removeAttribute("aria-label");
-  app.setAttribute("aria-labelledby", tab);
-  const heading = rank
-    ? `
+  let heading = "";
+  if (route) {
+    app.removeAttribute("aria-labelledby");
+    app.setAttribute("aria-label", "試合詳細");
+  } else {
+    app.removeAttribute("aria-label");
+    app.setAttribute("aria-labelledby", tab);
+    heading = rank
+      ? `
     <div class="standings-info"></div>
     <div class="switch">
       <button data-conf="west" aria-pressed="${conference === "west"}">ウェスタン</button>
       <button data-conf="east" aria-pressed="${conference === "east"}">イースタン</button>
     </div>`
-    : calendar();
+      : calendar();
+  }
   app.innerHTML = `${heading}<div id="content" aria-live="polite"></div>`;
   const content = element("#content");
   if (rank) {
@@ -738,8 +821,12 @@ function render(refresh = false) {
   }
   const show = (data: Game[]) => {
     games = data;
-    const match = data.find((g) => g.id === selected);
-    if (match) return detail(match, !refresh);
+    if (route) {
+      const match = data.find((g) => g.id === Number(route[2]));
+      if (match) return detail(match, !refresh);
+      content.innerHTML = "<p>指定された試合が見つかりません。</p>";
+      return;
+    }
     const links = data
       .map(
         (g) => `

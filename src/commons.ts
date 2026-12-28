@@ -4,13 +4,19 @@ import { normalizedName } from "./model.ts";
 // Query only the selected player's public English article. Never search by keywords.
 const wiki = "https://www.wikidata.org/w/api.php";
 const commons = "https://commons.wikimedia.org/w/api.php";
+type WikiResponse = {
+  entities?: Record<string, Entity>;
+  query?: { pages?: { title: string; imageinfo?: Info[] }[] };
+};
+type Lookup = (url: URL) => Promise<WikiResponse>;
 let resume = 0;
 async function query(
   api: string,
   params: Record<string, string>,
   signal: AbortSignal,
-) {
-  if (Date.now() < resume) return;
+  lookup?: Lookup,
+): Promise<WikiResponse | undefined> {
+  if (!lookup && Date.now() < resume) return;
   const url = new URL(api);
   url.search = new URLSearchParams({
     ...params,
@@ -20,6 +26,7 @@ async function query(
     maxage: "86400",
     smaxage: "86400",
   }).toString();
+  if (lookup) return lookup(url);
   const res = await fetch(url, {
     signal,
     credentials: "omit",
@@ -190,6 +197,7 @@ export async function wikiPlayer(
   name: string,
   signal: AbortSignal,
   birthDate: string | null,
+  lookup?: Lookup,
 ) {
   if (!name || /[|<>\p{Cc}]/u.test(name)) return;
   const data = await query(
@@ -208,6 +216,7 @@ export async function wikiPlayer(
       sitefilter: "enwiki",
     },
     signal,
+    lookup,
   );
   if (!data?.entities) return;
   return playerInfo(name, data.entities, birthDate);
@@ -222,7 +231,11 @@ function captured(info: Info) {
   if (time <= Date.now() && new Date(time).toISOString().startsWith(day))
     return day;
 }
-export async function portrait(files: string[], signal: AbortSignal) {
+export async function portrait(
+  files: string[],
+  signal: AbortSignal,
+  lookup?: Lookup,
+) {
   const result = await query(
     commons,
     {
@@ -236,6 +249,7 @@ export async function portrait(files: string[], signal: AbortSignal) {
       iiurlwidth: "250",
     },
     signal,
+    lookup,
   );
   const pages: { title: string; imageinfo?: Info[] }[] =
     result?.query?.pages ?? [];

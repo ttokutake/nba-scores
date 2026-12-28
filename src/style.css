@@ -315,6 +315,10 @@ thead th {
 }
 tbody :is(td, th) {
   border-top: 1px solid var(--line);
+  background: white;
+}
+tbody tr:nth-child(even) > :is(td, th) {
+  background: #f4f5f7;
 }
 .period {
   overflow-x: auto;
@@ -449,7 +453,6 @@ tbody :is(td, th) {
   padding-left: 10px;
 }
 .players tbody th:first-child {
-  background: white;
   font-weight: 400;
 }
 .players tbody .roster th:first-child {
