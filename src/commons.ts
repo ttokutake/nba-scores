@@ -82,7 +82,7 @@ export function playerInfo(
       )
     );
   });
-  // Preserve the existing photo lookup. Only draft matching uses a birth-qualified title.
+  // Preserve the existing photo lookup. Only the data indexes use birth-qualified titles.
   const original = candidates.filter(([, item]) => {
     const title = item.sitelinks?.enwiki?.title;
     return (
@@ -101,7 +101,9 @@ export function playerInfo(
       )
     : original;
   if (matches.length !== 1)
-    return files.length ? { files, draft: undefined } : undefined;
+    return files.length
+      ? { files, draft: undefined, person: undefined }
+      : undefined;
   const [id, { claims }] = matches[0];
   const dates = (claims.P569 ?? []).flatMap((c) => {
     const value = c.mainsnak.datavalue?.value;
@@ -112,13 +114,14 @@ export function playerInfo(
       ? [value.time.slice(1, 11)]
       : [];
   });
-  const draft =
-    claims.P3647.filter((c) => c.rank !== "deprecated").length === 1 &&
+  const nba = claims.P3647.filter((c) => c.rank !== "deprecated");
+  const person =
+    nba.length === 1 &&
     (!qualified || dates.length === 1) &&
     (!birthDate || dates.every((date) => date === birthDate))
-      ? draftPick(id)
+      ? { qid: id, nba: String(nba[0].mainsnak.datavalue?.value) }
       : undefined;
-  return { files, draft };
+  return { files, draft: person ? draftPick(id) : undefined, person };
 }
 function portraitFiles(name: string, images?: Claim[]) {
   const key = simplify(name);

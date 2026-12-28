@@ -396,7 +396,11 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       expect(denied.status).toBe(403);
       expect(await denied.text()).toBe("");
       const response = await empty.dispatchFetch(origin + path);
-      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(response.headers.get("cache-control")).toBe(
+        path.startsWith("/assets/career-")
+          ? "private, max-age=86400, immutable"
+          : "private, no-store",
+      );
       if (path.startsWith("/api/")) {
         expect(response.status).toBe(503);
         expect(await response.json()).toEqual({ error: "unconfigured" });
@@ -468,7 +472,11 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         ];
         if (url.origin === "https://www.wikidata.org") {
           const name = url.searchParams.get("titles")?.split("|")[0];
-          if (name !== "Sample Player" && name !== "New Alexander-Washington")
+          if (
+            name !== "Sample Player" &&
+            name !== "New Alexander-Washington" &&
+            name !== "Sample B"
+          )
             return route.abort();
           queries.people++;
           const hasPhoto = name === "Sample Player";
@@ -476,12 +484,22 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
             headers,
             json: {
               entities: {
-                [hasPhoto ? "Q32860369" : "Q133066148"]: {
+                [hasPhoto
+                  ? "Q32860369"
+                  : name === "Sample B"
+                    ? "Q27662581"
+                    : "Q133066148"]: {
                   sitelinks: { enwiki: { title: name } },
                   claims: {
                     P31: claim({ id: "Q5" }),
                     P106: claim({ id: "Q3665646" }),
-                    P3647: claim("123"),
+                    P3647: claim(
+                      hasPhoto
+                        ? "1628983"
+                        : name === "Sample B"
+                          ? "1627936"
+                          : "123",
+                    ),
                     P18: hasPhoto ? claim(file) : [],
                   },
                 },
@@ -1151,9 +1169,27 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "STL",
       ]);
       const splits = seasons.locator("tbody tr");
-      await expect(splits).toHaveCount(3);
+      await expect(splits).toHaveCount(9);
+      await expect(splits.nth(7).locator("th")).toHaveText("2018-19LAC※");
+      await expect(splits.nth(7).locator("td")).toHaveText([
+        "RS",
+        "82",
+        "26.5",
+        "10.8",
+        "3.3",
+        "2.8",
+        "47.6%",
+        "36.7%",
+        "80.0%",
+        "–",
+        "–",
+        "–",
+        "0.5",
+        "1.2",
+      ]);
+      await expect(splits.last().locator("td").first()).toHaveText("PO");
       await expect(
-        splits.last().getByRole("cell", { name: "プレーオフ" }),
+        splits.nth(2).getByRole("cell", { name: "プレーオフ" }),
       ).toBeVisible();
       await expect(
         splits.first().getByRole("cell", { name: "レギュラーシーズン" }),
@@ -1174,7 +1210,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "0.0",
         "1.2",
       ]);
-      await expect(splits.last().locator("td")).toHaveText([
+      await expect(splits.nth(2).locator("td")).toHaveText([
         "PO",
         "6",
         "29.3",
@@ -1233,7 +1269,9 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(bio).toContainText("出身国USA");
       await expect(bio).toContainText("2018年 1巡目 全体11位（CHA指名）");
       await expect(
-        credits.getByRole("link", { name: "英語版Wikipedia寄稿者" }),
+        credits
+          .locator("#draft-credit")
+          .getByRole("link", { name: "英語版Wikipedia寄稿者" }),
       ).toHaveAttribute(
         "href",
         /^https:\/\/en\.wikipedia\.org\/w\/index\.php\?oldid=\d+$/,
@@ -1256,7 +1294,20 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(
         modal.locator(".profile-scroll + footer:last-child"),
       ).toHaveCount(1);
-      await expect(credits.locator("p").last()).toContainText(
+      await expect(credits.locator("#career-credit")).toContainText(
+        "過年度成績は",
+      );
+      await expect(credits.locator("#career-credit a").first()).toHaveAttribute(
+        "href",
+        /^https:\/\/en\.wikipedia\.org\/w\/index\.php\?oldid=\d+$/,
+      );
+      await expect(
+        credits.getByRole("link", { name: "過年度成績の CC BY-SA 4.0" }),
+      ).toHaveAttribute(
+        "href",
+        "https://creativecommons.org/licenses/by-sa/4.0/",
+      );
+      await expect(credits.locator("#draft-credit")).toContainText(
         "ドラフト情報は英語版Wikipedia寄稿者の指名表を加工",
       );
       if (width !== 390) {
@@ -1280,7 +1331,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         );
       } else {
         await expect(modal.locator("img")).toHaveCount(0);
-        await expect(credits.locator("p")).toHaveCount(1);
+        await expect(credits.locator("p")).toHaveCount(2);
       }
       await credits.scrollIntoViewIfNeeded();
       await expect(credits).toBeInViewport({ ratio: 1 });
@@ -1365,7 +1416,11 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await page.locator('[data-player="3"]').tap();
       await expect(modal).toContainText("シーズン成績");
       await expect(modal.locator(".bio")).not.toContainText("ドラフト");
-      await expect(modal.locator("footer")).toHaveCount(0);
+      await expect(credits.locator("p")).toHaveCount(1);
+      await expect(credits).toContainText("過年度成績は");
+      await expect(modal.locator("img")).toHaveCount(0);
+      await expect(splits.last().locator("th")).toHaveText("2017-18LAL※");
+      await expect(splits.last().locator("td:nth-child(5)")).toHaveText("3.6");
       await page.goBack();
       await expect(modal).toHaveCount(0);
       await expect(page.locator('[data-side="away"]')).toHaveAttribute(

@@ -22,3 +22,26 @@ python3 scripts/prepare-draft.py "$work/cache" --fetch > "$work/draft.json"
 [Wikimedia API利用方針](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_API_Usage_Guidelines) に沿い、識別用のUser-Agentを付けて直列に取得します。エラー時は停止します。429や503ならRetry-Afterに従ってください。保存した応答は `--fetch` なしで再処理できます。応答は公開対象外です。
 
 件数、転送、指名チーム、重複、旧版との差分を確認後、索引を置き換え、Biomeで整形し、上記の版リンクも更新します。指名チームは指名表の先頭にあるチームです。巡目は表の値を使用します。選手が見つからない場合、ドラフト外という判定はしません。
+
+## 過年度成績
+
+[英語版Wikipedia寄稿者によるNBAキャリア表の使用版一覧](career/SOURCES.md)から2021–22以前のレギュラーシーズンとプレーオフを抽出しました。年度・チーム略称・百分率を統一し、移籍時の結合セルを展開して、表の脚注、通算、大学、他リーグを除外しています。記事ごとに誤記や不足があり得ます。試投なし等で値がない場合や不正な率は欠測です。
+
+加工した [career/](career/) の成績索引は [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) で提供します。再配布時には出典・使用版・加工・ライセンスを明示し、翻案物には同じライセンスを適用してください。[Wikidataの構造化データ](https://www.wikidata.org/wiki/Wikidata:Licensing) は CC0 です。これらの指定はコード、写真、SportAPIのデータには及びません。
+
+- `ids.json` はWikidata項目IDからNBA選手IDへの対応です。`qualified.json` は人物確認用に生年を含む公開記事名を保持します。
+- `career-*.json` は項目IDの末尾で10分割し、各項目に版番号と成績行を保持します。列は開始年、区分、当時のチーム、GP、MIN、PTS、AST、REB、FG%、3P%、FT%、BLK、STLの順です。POは開催年から1を引いた開始年に揃えます。
+- 選手選択時の既存の本人照合とNBA選手IDが一致したときだけ、対応する分割資材を読みます。SportAPIに同年度の行が1件でもあれば、その年度は全区分・全チームで補完しません。
+
+### 同じ版からの再作成
+
+Python 3.10以上とlxmlを使います。ビルドや試験は外部サイトに接続しません。次の準備処理のみ識別用のUser-Agentを付け、直列で1.15秒以上間隔を空けます。通信エラー時は停止し、429・503等ではRetry-Afterに従います。キャッシュ済みの処理では `--fetch` を外してください。異なる版のキャッシュは混ぜません。
+
+```sh
+work=$(mktemp -d)
+python3 scripts/prepare-career.py "$work/cache" "$work/out" --replay data/career --fetch
+pnpm exec biome format --write "$work/out"
+diff -ru data/career "$work/out"
+```
+
+対象を更新する場合は新しいキャッシュに `sources.json` を用意し、`--replay data/career` を外します。形式は `{"Q32860369":["1628983","Shai Gilgeous-Alexander"]}` です。Wikidataの本人・NBA選手IDと公開記事の対応を確認し、除外理由・版・移籍・数値の異常・ライセンスを確認してから索引を入れ替えます。元のHTML、照合用名簿は収録しません。
