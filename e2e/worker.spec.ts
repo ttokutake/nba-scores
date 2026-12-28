@@ -1157,7 +1157,35 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
               timeout: 5000,
             })
           : undefined;
+      // Hold the metadata lookup until the profile and its reserved photo slot paint.
+      let releaseMetadata!: () => void;
+      const lookup = new Promise<void>((resolve) => {
+        releaseMetadata = resolve;
+      });
+      await page.route(
+        "https://www.wikidata.org/w/api.php**",
+        async (route) => {
+          await lookup;
+          await route.fallback();
+        },
+        { times: 1 },
+      );
+      const profileLayout = () =>
+        modal.locator(".bio b, .portrait, .seasons").evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const { x, y, width } = node.getBoundingClientRect();
+            return { x, y, width };
+          }),
+        );
       await open.tap();
+      const initial = await (async () => {
+        try {
+          await expect(modal.locator(".portrait svg")).toBeVisible();
+          return await profileLayout();
+        } finally {
+          releaseMetadata();
+        }
+      })();
       await failed;
       await expect(modal).toHaveAccessibleName("Sample Player");
       const seasons = modal.getByRole("table", {
@@ -1349,7 +1377,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         await expect(
           bio.getByRole("img", { name: "Sample Player" }),
         ).toHaveAccessibleDescription(/画像は.*Example.*CC BY-SA 4.0/);
-        await expect(credits.locator("p").first()).toContainText(
+        await expect(credits.locator("#photo-credit")).toContainText(
           "画像はWikimedia Commonsより · Example",
         );
         await expect(
@@ -1367,7 +1395,12 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       } else {
         await expect(modal.locator("img")).toHaveCount(0);
         await expect(credits.locator("p")).toHaveCount(2);
+        await expect(bio.locator(".portrait svg")).toBeVisible();
       }
+      expect(await profileLayout()).toEqual(initial);
+      const slot = await bio.locator(".portrait").boundingBox();
+      expect(slot?.width).toBeGreaterThan(130);
+      expect(slot?.x).toBeGreaterThan(initial[0].x + initial[0].width);
       await credits.scrollIntoViewIfNeeded();
       await expect(credits).toBeInViewport({ ratio: 1 });
       await credits.getByRole("link").last().focus();
