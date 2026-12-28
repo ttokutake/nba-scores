@@ -395,12 +395,12 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       const denied = await mf.dispatchFetch(`https://preview.invalid${path}`);
       expect(denied.status).toBe(403);
       expect(await denied.text()).toBe("");
+      expect(denied.headers.get("cache-control")).toBe("private, no-store");
       const response = await empty.dispatchFetch(origin + path);
-      expect(response.headers.get("cache-control")).toBe(
-        path.startsWith("/assets/career-")
-          ? "private, max-age=86400, immutable"
-          : "private, no-store",
-      );
+      const policy = path.startsWith("/assets/")
+        ? "private, max-age=31536000, immutable"
+        : "private, no-store";
+      expect(response.headers.get("cache-control")).toBe(policy);
       if (path.startsWith("/api/")) {
         expect(response.status).toBe(503);
         expect(await response.json()).toEqual({ error: "unconfigured" });
@@ -409,9 +409,25 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         expect(await response.text()).toEqual(
           readFileSync(`dist${path === "/" ? "/index.html" : path}`, "utf8"),
         );
+        const head = await empty.dispatchFetch(origin + path, {
+          method: "HEAD",
+        });
+        expect(head.status).toBe(200);
+        expect(head.headers.get("cache-control")).toBe(policy);
+        expect(await head.text()).toBe("");
       }
     }
     expect(calls).toHaveLength(0);
+    const asset = origin + assets[1];
+    for (const [url, method, status] of [
+      [`${asset}?v=1`, "GET", 404],
+      [asset, "POST", 405],
+      [`${origin}/assets/index-00000000.js`, "HEAD", 404],
+    ] as const) {
+      const rejected = await mf.dispatchFetch(url, { method });
+      expect(rejected.status).toBe(status);
+      expect(rejected.headers.get("cache-control")).toBe("private, no-store");
+    }
     expect((await mf.dispatchFetch(`${origin + games}?url=other`)).status).toBe(
       404,
     );
@@ -549,6 +565,8 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       const r = await current.dispatchFetch(url.href, {
         headers: hash && !legacyTab ? { "X-Player-Name-Hash": hash } : {},
       });
+      if (url.pathname.startsWith("/api/"))
+        expect(r.headers.get("cache-control")).toBe("private, no-store");
       if (url.pathname.endsWith("/roster/home") && r.ok) {
         expect(r.headers.get("x-two-way-status")).toBe(
           releaseAvailable ? "matched" : "csv-503",

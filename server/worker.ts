@@ -33,7 +33,7 @@ export class Scores {
     return this.gateway.handle(req, this.key);
   }
 }
-type Assets = Record<string, [string, string]>;
+type Assets = Record<string, [mime: string, body: string, immutable: boolean]>;
 export default {
   async fetch(req: Request, env: Env, assets: Assets) {
     const url = new URL(req.url);
@@ -69,8 +69,8 @@ export default {
     const file = assets[url.pathname === "/" ? "/index.html" : url.pathname];
     if (!file || url.search)
       return new Response(null, { status: 404, headers });
-    if (/^\/assets\/career-\d-[\w-]+\.js$/.test(url.pathname))
-      headers["Cache-Control"] = "private, max-age=86400, immutable";
+    if (file[2])
+      headers["Cache-Control"] = "private, max-age=31536000, immutable";
     return new Response(req.method === "HEAD" ? null : file[1], {
       headers: {
         ...headers,

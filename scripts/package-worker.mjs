@@ -7,6 +7,18 @@ const types = {
   ".css": "text/css",
   ".js": "text/javascript",
 };
+// Only Vite outputs with the default [name]-[hash] pattern are immutable.
+// A file copied into dist/assets can look versioned without being in the build.
+const manifest = JSON.parse(readFileSync("dist/.vite/manifest.json", "utf8"));
+const versioned = new Set(
+  Object.values(manifest)
+    .flatMap(({ file, css }) => [file, ...(css ?? [])])
+    .filter((path) =>
+      /^assets\/(?:index-[\w-]{8}\.(?:js|css)|career-\d-[\w-]{8}\.js)$/.test(
+        path,
+      ),
+    ),
+);
 const files = {};
 for (const path of [
   "index.html",
@@ -14,7 +26,11 @@ for (const path of [
 ]) {
   const mime = types[extname(path)];
   if (!mime) throw Error(`Unexpected asset ${path}`);
-  files[`/${path}`] = [mime, readFileSync(`dist/${path}`, "utf8")];
+  files[`/${path}`] = [
+    mime,
+    readFileSync(`dist/${path}`, "utf8"),
+    versioned.has(path),
+  ];
 }
 mkdirSync(".worker", { recursive: true });
 writeFileSync(
