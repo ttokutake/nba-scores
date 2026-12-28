@@ -472,6 +472,9 @@ tbody :is(td, th) {
   color: var(--blue);
   vertical-align: 1px;
 }
+.roster-notice {
+  margin-bottom: 8px;
+}
 .contracts {
   margin-top: 8px;
   font-size: 11px;

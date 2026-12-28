@@ -460,6 +460,16 @@ async function read(path: string, signal: AbortSignal, nameHash?: string) {
     signal,
     headers: nameHash ? { "X-Player-Name-Hash": nameHash } : {},
   });
+  if (response.status === 429)
+    return {
+      ok: false,
+      data: undefined,
+      error: "limit",
+      retryAfter: Math.max(
+        1,
+        Number(response.headers.get("Retry-After")) || 60,
+      ),
+    };
   const { data, error } = await response.json();
   const seconds = Number(response.headers.get("X-Reuse-Seconds"));
   if (response.ok && !signal.aborted && seconds > 0)
@@ -495,18 +505,47 @@ type ExtraRows = {
   added: RosterPlayer[];
   twoWay?: ContractLabels;
 };
+// Only explicit selection retries a failed roster. Keep the team's cooldown
+// across visits in this tab, but prefer a reusable success for this game.
+const rosterFailures = new Map<string, { until: number; message: string }>();
 async function rosterRows(
-  game: number,
+  game: Game,
   team: Side,
-  recorded: Set<number | null>,
+  recorded: Player[],
   signal: AbortSignal,
-): Promise<ExtraRows | undefined> {
+): Promise<ExtraRows | string> {
+  const path = `games/${game.id}/roster/${team}`;
+  const code = game[team].code;
+  const failed = rosterFailures.get(code);
+  const now = Date.now();
+  if (failed && failed.until <= now) rosterFailures.delete(code);
+  else if (failed && (details.get(path)?.expires ?? 0) <= now)
+    return failed.message;
+  function failure(message: string, seconds = 30) {
+    if (!signal.aborted)
+      rosterFailures.set(code, { until: Date.now() + seconds * 1000, message });
+    return message;
+  }
   try {
-    const response = await read(`games/${game}/roster/${team}`, signal);
-    if (!response.ok) return;
+    const response = await read(path, signal);
+    if (response.error === "limit")
+      return failure(
+        "ロスターの取得上限です。時間をおいてチーム名を再選択してください。",
+        response.retryAfter,
+      );
+    if (!response.ok) throw Error("roster");
     const members: RosterPlayer[] = response.data.members;
     const extra = members
-      .filter((p) => !recorded.has(p.id))
+      // An unidentified opponent can rule out a duplicate, never establish identity.
+      .filter(
+        (p) =>
+          !recorded.some(
+            (row) =>
+              row.id === p.id ||
+              (row.id === null &&
+                normalizedName(row.name) === normalizedName(p.name)),
+          ),
+      )
       .sort((a, b) => rosterNames.compare(a.name, b.name) || a.id - b.id);
     const html = extra
       .map((p) => {
@@ -516,7 +555,9 @@ async function rosterRows(
       .join("");
     return { html, members, added: extra, twoWay: response.data.twoWay };
   } catch {
-    // The box score remains usable without current roster data.
+    return failure(
+      "ロスターを取得できませんでした。少し待ってチーム名を再選択してください。",
+    );
   }
 }
 
@@ -605,27 +646,31 @@ function detail(g: Game, recoverGame: boolean) {
     (data) => {
       box.innerHTML = `<div class="switch">${toggles}</div><div id="stats" role="region" aria-label="選手成績の横スクロール" tabindex="0"></div>`;
       const stats = element("#stats");
-      const recorded = new Set([...data.home, ...data.away].map((p) => p.id));
-      const rosters: Partial<Record<Side, Promise<ExtraRows | undefined>>> = {};
+      const recorded = [...data.home, ...data.away];
+      const rosters: Partial<Record<Side, ReturnType<typeof rosterRows>>> = {};
       let display: AbortController | undefined;
       const showPlayers = () => {
         display?.abort();
         display = new AbortController();
         const signal = AbortSignal.any([display.signal, request.signal]);
-        box.querySelector(".contracts")?.remove();
+        box.querySelector(".contracts, .roster-notice")?.remove();
         sizeRatios(stats, data[side]);
         stats.innerHTML = playerTable(data);
         const body = stats.querySelector("tbody");
-        if (!body || recorded.has(null)) return;
+        if (!body || data[side].some((p) => p.id === null)) return;
         const selected = side;
-        rosters[selected] ??= rosterRows(
-          g.id,
-          selected,
-          recorded,
-          request.signal,
-        );
+        rosters[selected] ??= rosterRows(g, selected, recorded, request.signal);
         rosters[selected].then((extra) => {
-          if (!body.isConnected || !extra || signal.aborted) return;
+          if (typeof extra === "string") delete rosters[selected];
+          if (!body.isConnected || signal.aborted) return;
+          if (typeof extra === "string") {
+            const note = document.createElement("small");
+            note.className = "roster-notice";
+            note.setAttribute("role", "status");
+            note.textContent = extra;
+            stats.before(note);
+            return;
+          }
           body.insertAdjacentHTML("beforeend", extra.html);
           markContracts(body, data[selected], extra, signal);
         });
