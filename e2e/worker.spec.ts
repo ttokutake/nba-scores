@@ -587,6 +587,21 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       ).toBe(true);
+    const checkRowColors = async () => {
+      const mismatches = await page.evaluate(() =>
+        Array.from(document.querySelectorAll("tbody tr"))
+          .filter((row) => {
+            const expected = row.matches(":nth-child(even)")
+              ? "rgb(244, 245, 247)"
+              : "rgb(255, 255, 255)";
+            return Array.from(row.children).some(
+              (cell) => getComputedStyle(cell).backgroundColor !== expected,
+            );
+          })
+          .map((row) => row.textContent),
+      );
+      expect(mismatches).toEqual([]);
+    };
     const currentTab = page.locator('nav [aria-current="page"]');
     const removed = page.getByRole("button", { name: /^(今日|更新)$/ });
     for (const width of [320, 390, 768]) {
@@ -902,6 +917,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(last).toBeInViewport({ ratio: 0.95 });
       expect(await left()).toBe(start);
       await fits();
+      await checkRowColors();
       const checkSpacing = async (key: string) => {
         const metrics = await rows
           .locator(`.ratio.${key}`)
@@ -971,6 +987,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         .poll(() => scroll.evaluate((e) => e.scrollLeft))
         .toBeGreaterThan(0);
       await fits();
+      await checkRowColors();
       await page.goBack();
       await expect(main).toHaveAccessibleName("日程・結果");
       await expect(currentTab).toHaveText("日程・結果");
@@ -1013,11 +1030,13 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "ティンバーウルブズ",
       );
       await fits();
+      await checkRowColors();
       await tabs.last().tap();
       await expect(tabs.last()).toHaveAttribute("aria-pressed", "true");
       await expect(page.locator(".rank tbody")).toContainText("セルティックス");
       await expect(rankLogos).toHaveCount(15);
       await fits();
+      await checkRowColors();
       await tabs.first().tap();
       await expect(page.locator(".rank tbody")).toContainText("ウォリアーズ");
       await page.goto(`${origin}/#games/${date}/999`);
@@ -1145,6 +1164,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "CC BY 4.0",
       ]);
       await fits();
+      await checkRowColors();
       const table = page.locator("#stats");
       await table.evaluate((el) => {
         el.scrollLeft = el.scrollWidth;
@@ -1463,6 +1483,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
           overflow: [],
         });
       }
+      await checkRowColors();
       await page.goBack();
       await expect(modal).toHaveCount(0);
       const added = page.locator('[data-player="100"]');

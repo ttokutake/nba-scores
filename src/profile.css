@@ -140,9 +140,6 @@ html:has(dialog[open]) {
 .profile-scroll :is(th, td) {
   padding-block: 8px;
 }
-.profile-scroll tbody th {
-  background: white;
-}
 .seasons {
   --season-width: 5rem;
   table-layout: auto;
@@ -166,7 +163,6 @@ html:has(dialog[open]) {
   text-align: right;
 }
 .seasons td:nth-child(2) {
-  background: white;
   color: var(--blue);
   font-weight: 600;
 }
