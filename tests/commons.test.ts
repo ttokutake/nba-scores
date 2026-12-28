@@ -416,7 +416,7 @@ test("a withdrawn credit cannot survive expiry or a change of profile", async ()
       },
     };
     return Response.json(
-      String(url).includes("wikidata.org")
+      new URL(String(url)).origin === "https://www.wikidata.org"
         ? { entities: { Q1: entity } }
         : {
             query: { pages: [{ title: `File:${file}`, imageinfo: [record] }] },
