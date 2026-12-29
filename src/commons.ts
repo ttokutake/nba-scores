@@ -251,8 +251,8 @@ export async function portrait(
     signal,
     lookup,
   );
-  const pages: { title: string; imageinfo?: Info[] }[] =
-    result?.query?.pages ?? [];
+  const pages = result?.query?.pages;
+  if (!pages?.length) throw Error("Missing Commons response");
   let best: ReturnType<typeof credit>;
   let date: string | undefined;
   for (const file of files) {

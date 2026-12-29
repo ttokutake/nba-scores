@@ -555,6 +555,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         });
       }
       if (url.origin === "https://thumb.wikimedia.org") {
+        await expect(page.locator(".portrait small")).toHaveText("読み込み中…");
         if (page.viewportSize()?.width === 390) return route.abort();
         return route.fulfill({
           contentType: "image/png",
@@ -1255,6 +1256,9 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       const initial = await (async () => {
         try {
           await expect(modal.locator(".portrait svg")).toBeVisible();
+          await expect(modal.locator(".portrait small")).toHaveText(
+            "読み込み中…",
+          );
           return await profileLayout();
         } finally {
           releaseMetadata();
@@ -1451,6 +1455,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         await expect(
           bio.getByRole("img", { name: "Sample Player" }),
         ).toHaveAccessibleDescription(/画像は.*Example.*CC BY-SA 4.0/);
+        await expect(bio.locator(".portrait small")).toHaveCount(0);
         await expect(credits.locator("#photo-credit")).toContainText(
           "画像はWikimedia Commonsより · Example",
         );
@@ -1470,6 +1475,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         await expect(modal.locator("img")).toHaveCount(0);
         await expect(credits.locator("p")).toHaveCount(2);
         await expect(bio.locator(".portrait svg")).toBeVisible();
+        await expect(bio.locator(".portrait small")).toHaveText("読み込み失敗");
       }
       expect(await profileLayout()).toEqual(initial);
       const slot = await bio.locator(".portrait").boundingBox();
@@ -1535,6 +1541,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await added.press("Enter");
       await expect(modal).toContainText("成績は未配信です");
       await expect(modal).toHaveAccessibleName("New Alexander-Washington");
+      await expect(modal.locator(".portrait small")).toHaveText("No image");
       await expect(modal.locator(".bio")).toContainText(
         "2026年 1巡目 全体16位（MEM指名）",
       );

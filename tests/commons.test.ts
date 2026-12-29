@@ -310,7 +310,9 @@ test("shared media reuses only checked projections until the shortest HTTP or pr
       count % 2 ? "www.wikidata.org" : "commons.wikimedia.org",
     );
     return Response.json(
-      count % 2 ? { entities: { Q1: entity } } : { query: { pages: [] } },
+      count % 2
+        ? { entities: { Q1: entity } }
+        : { query: { pages: [{ title: `File:${file}`, missing: true }] } },
       {
         headers: {
           "Cache-Control": policy,
@@ -452,7 +454,7 @@ test("Commons timeout and HTTP-date 429 keep identity but never cache a negative
   const start = Date.parse("2026-12-28T00:00:00Z");
   vi.useFakeTimers({ toFake: ["Date"] });
   try {
-    for (const failure of ["timeout", "429"]) {
+    for (const failure of ["timeout", "incomplete", "429"]) {
       vi.setSystemTime(start);
       const store = new Portraits();
       let calls = 0;
@@ -466,6 +468,7 @@ test("Commons timeout and HTTP-date 429 keep identity but never cache a negative
         if (new URL(String(input)).hostname === "www.wikidata.org")
           return Response.json({ entities: { Q1: entity } }, { headers });
         if (calls === 2) {
+          if (failure === "incomplete") return Response.json({}, { headers });
           if (failure === "timeout")
             throw new DOMException("timeout", "TimeoutError");
           return new Response(null, {
@@ -481,7 +484,7 @@ test("Commons timeout and HTTP-date 429 keep identity but never cache a negative
       const get = () => store.get(p, start + 1200000, send);
       const partial = await get();
       assert.equal(partial?.data.person?.qid, "Q1");
-      assert.equal(partial?.data.photo, undefined);
+      assert.equal(partial?.data.photo, null);
       assert.equal(partial?.expires, 0);
       if (failure === "429") {
         vi.setSystemTime(start + 89999);
