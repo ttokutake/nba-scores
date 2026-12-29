@@ -1,10 +1,13 @@
 import { portrait, wikiPlayer } from "../src/commons.ts";
 import type { Profile } from "../src/model.ts";
 
+import { verifiedPlayIns } from "./play-in.ts";
+
 type Metadata = {
   expires: number;
   data: {
     person?: { qid: string; nba: string };
+    playIn?: ReturnType<typeof verifiedPlayIns>;
     photo?: Awaited<ReturnType<typeof portrait>> | null;
   };
 };
@@ -130,6 +133,10 @@ export class Portraits {
           return null;
         })
       : undefined;
-    return { expires, data: { person: info.person, photo } };
+    const playIn =
+      info.person && info.birthMatched
+        ? verifiedPlayIns(profile, info.person)
+        : undefined;
+    return { expires, data: { person: info.person, photo, playIn } };
   }
 }

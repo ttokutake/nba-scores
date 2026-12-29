@@ -42,7 +42,7 @@ def number(value, percentage=False):
     return round(100 * n, 1) if percentage else n
 
 
-def lines(table, stage):
+def lines(table, stage, playoffs=False):
     rows = table.xpath("./tbody/tr|./tr")
     if [text(c) for c in rows[0].xpath("./th|./td")] != header:
         raise ValueError("headers")
@@ -67,7 +67,9 @@ def lines(table, stage):
             remaining = int(first.get("rowspan", "1")) - 1
             if not 0 <= remaining <= 3:
                 raise ValueError("rowspan")
-        if year >= 2022:
+        if playoffs and (stage != "PO" or not 2022 <= year <= 2025):
+            continue
+        if not playoffs and year >= 2022:
             continue
         if len(cells) != 12 or any(c.get("colspan","1") != "1" or c.get("rowspan","1") != "1" for c in cells):
             raise ValueError("split")
@@ -83,7 +85,7 @@ def lines(table, stage):
         raise ValueError("rowspan")
 
 
-def extract(raw, qid):
+def extract(raw, qid, playoffs=False):
     if f'"wgWikibaseItemId":"{qid}"' not in raw:
         raise ValueError("identity")
     revision = int(re.search(r'"wgRevisionId":([1-9]\d*)', raw)[1])
@@ -99,10 +101,10 @@ def extract(raw, qid):
         parent = table.xpath("preceding::h2[1]" if topic[0].tag == "h3" else "preceding::h3[1]")
         section = text(parent[0]) if parent else ""
         if label in stages and section in ("NBA", "NBA career statistics"):
-            seasons.extend(lines(table, stages[label]))
+            seasons.extend(lines(table, stages[label], playoffs))
         elif label == "NBA" and table.xpath('.//tr[2]/*[1]/a[contains(@title,"NBA season")]'):
-            seasons.extend(lines(table, "RS"))
-    if not seasons or len({tuple(r[:3]) for r in seasons}) != len(seasons):
+            seasons.extend(lines(table, "RS", playoffs))
+    if (not playoffs and not seasons) or len({tuple(r[:3]) for r in seasons}) != len(seasons):
         raise ValueError("empty or duplicate")
     return revision, sorted(seasons, key=lambda row: (-row[0], row[1] == "PO"))
 
@@ -124,13 +126,38 @@ def read(cache, qid, title, fetch, revision=None):
     return gzip.decompress(path.read_bytes()).decode()
 
 
+def playoff_index(cache, source, output):
+    # Reuse the offline source revisions. Never infer a postseason from missing rows.
+    brackets = json.loads((source.parent / "play-in.json").read_text())
+    ids = json.loads((source / "ids.json").read_text())
+    index = {}
+    for file in sorted(source.glob("career-*.json")):
+        for qid, (revision, _) in json.loads(file.read_text()).items():
+            actual, rows = extract(read(cache, qid, "", False), qid, playoffs=True)
+            if actual != revision:
+                raise ValueError(f"Wrong cached revision for {qid}")
+            matches = {}
+            for y, _, team, gp, _, pts, ast, reb, _, _, _, blk, stl in rows:
+                season = f"{y}-{(y + 1) % 100:02}"
+                limit = brackets[season]["advanced"].get(team)
+                values = [gp, pts, reb, ast, stl, blk]
+                if limit and gp > limit and None not in values:
+                    matches[f"{season}/{team}"] = values
+            if matches:
+                index[qid] = {"nba": ids[qid], "revision": revision, "lines": matches}
+    output.write_text(json.dumps(index, separators=(",", ":")) + "\n")
+
+
 def main():
     args = argparse.ArgumentParser()
     args.add_argument("cache", type=Path)
     args.add_argument("output", type=Path)
     args.add_argument("--fetch", action="store_true")
     args.add_argument("--replay", type=Path, help="Use the article revisions in an existing index")
+    args.add_argument("--playoffs", type=Path, help="Only project explicit PO rows from these cached career revisions")
     options = args.parse_args()
+    if options.playoffs:
+        return playoff_index(options.cache, options.playoffs, options.output)
     options.output.mkdir(parents=True, exist_ok=True)
     ids, qualified = {}, {}
     links = ["# English Wikipedia NBA career tables", "", "English Wikipedia contributors · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)", "", "The following revisions were filtered and normalized. See [data notes](../README.md).", ""]

@@ -197,9 +197,11 @@ function seasonRow(r: SeasonLine) {
     playoffs: ["PO", "プレーオフ"],
     preseason: ["PRE", "プレシーズン"],
   };
-  const [stage, label] = Object.hasOwn(stages, r.stage)
-    ? stages[r.stage]
-    : ["–", "区分不明"];
+  const [stage, label] = r.playIn
+    ? ["PI", "プレーイン"]
+    : Object.hasOwn(stages, r.stage)
+      ? stages[r.stage]
+      : ["–", "区分不明"];
   const decimal = (n: number | null) =>
     n == null ? "–" : (Math.round(n * 10) / 10).toFixed(1);
   const pct = (n: number | null) => (n == null ? "–" : `${decimal(n)}%`);
@@ -214,7 +216,7 @@ function seasonRow(r: SeasonLine) {
   ]
     .map((value) => `<td>${value}</td>`)
     .join("");
-  return `<tr><th scope="row">${esc(r.season)}${r.team ? `<small>${esc(r.team)}${r.historical ? '<span aria-describedby="career-credit">※</span>' : ""}</small>` : ""}</th><td aria-label="${label}"><span data-stage="${stage}">${stage}</span></td>${cells}</tr>`;
+  return `<tr><th scope="row">${esc(r.season)}${r.team ? `<small>${esc(r.team)}${r.historical ? '<span aria-describedby="career-credit">※</span>' : ""}</small>` : ""}</th><td aria-label="${label}"><span data-stage="${stage}"${r.playIn ? ' aria-describedby="play-in-credit"' : ""}>${stage}</span></td>${cells}</tr>`;
 }
 function seasonTable(rows: SeasonLine[]) {
   if (!rows.length) return "";
@@ -278,9 +280,10 @@ async function mediaFor(p: Profile, signal: AbortSignal) {
       await nameDigest(p.name),
     );
     if (result.ok) {
-      const { person, photo } = result.data;
+      const { person, photo, playIn } = result.data;
       return {
         person,
+        playIn,
         photo,
         draft: person ? draftPick(person.qid) : undefined,
         files: [],
@@ -289,7 +292,7 @@ async function mediaFor(p: Profile, signal: AbortSignal) {
     if (result.error !== "media-miss") return;
   }
   const info = await wikiPlayer(p.name, signal, p.birthDate);
-  if (info) return { ...info, photo: undefined };
+  if (info) return { ...info, photo: undefined, playIn: undefined };
 }
 function showProfile(button: HTMLButtonElement, recheck = false) {
   const id = button.dataset.player;
@@ -355,6 +358,18 @@ function showProfile(button: HTMLButtonElement, recheck = false) {
       if (recent) sizeRatios(recent, p.recent, true);
       const credits = document.createElement("footer");
       credits.setAttribute("aria-label", "出典とライセンス");
+      function playInCredit(revision?: number) {
+        const note =
+          credits.querySelector("#play-in-credit") ??
+          document.createElement("p");
+        note.id = "play-in-credit";
+        const source = (id: number, title: string) =>
+          `<a href="https://en.wikipedia.org/w/index.php?oldid=${id}" target="_blank" rel="noreferrer">${title}</a>`;
+        note.innerHTML = `PI（プレーイン）は英語版Wikipedia寄稿者の${source(1393218719, "大会表")}${revision ? `・${source(revision, "選手のPO成績表")}` : ""}を加工して区分 · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" aria-label="PI区分の CC BY-SA 4.0">CC BY-SA 4.0</a>`;
+        credits.append(note);
+        if (!credits.isConnected) content.append(credits);
+      }
+      if (p.seasons.some((row) => row.playIn)) playInCredit();
       const lookup = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
       const photoStatus = element(".portrait small");
       const failed = () => {
@@ -368,11 +383,31 @@ function showProfile(button: HTMLButtonElement, recheck = false) {
             const line = element(".bio .draft");
             line.setAttribute("aria-describedby", "draft-credit");
             line.innerHTML = `<small>ドラフト</small>${draft.year}年 ${draft.round}巡目 <br>全体${draft.pick}位<span>（${draft.team}指名）</span>`;
-            credits.innerHTML = `<p id="draft-credit">ドラフト情報は<a href="https://en.wikipedia.org/w/index.php?oldid=${draft.revision}" target="_blank" rel="noreferrer">英語版Wikipedia寄稿者</a>の指名表を加工 · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" aria-label="ドラフトデータの CC BY-SA 4.0">CC BY-SA 4.0</a></p>`;
+            credits.insertAdjacentHTML(
+              "beforeend",
+              `<p id="draft-credit">ドラフト情報は<a href="https://en.wikipedia.org/w/index.php?oldid=${draft.revision}" target="_blank" rel="noreferrer">英語版Wikipedia寄稿者</a>の指名表を加工 · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" aria-label="ドラフトデータの CC BY-SA 4.0">CC BY-SA 4.0</a></p>`,
+            );
             content.append(credits);
           }
           if (info.person) {
-            addHistory(info.person, p.seasons)
+            let seasons = p.seasons;
+            const match = info.playIn;
+            if (
+              Array.isArray(match?.refs) &&
+              Number.isSafeInteger(match.revision)
+            ) {
+              seasons = p.seasons.map((row) =>
+                row.splitRef && match.refs.includes(row.splitRef)
+                  ? { ...row, playIn: true }
+                  : row,
+              );
+              const body = content.querySelector(".seasons tbody");
+              if (body && seasons.some((row, i) => row !== p.seasons[i])) {
+                body.innerHTML = seasons.map(seasonRow).join("");
+                playInCredit(match.revision);
+              }
+            }
+            addHistory(info.person, seasons)
               .then((history) => {
                 if (!history || signal.aborted) return;
                 const section = content.querySelector(".season-section");

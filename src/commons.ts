@@ -128,7 +128,12 @@ export function playerInfo(
     (!birthDate || dates.every((date) => date === birthDate))
       ? { qid: id, nba: String(nba[0].mainsnak.datavalue?.value) }
       : undefined;
-  return { files, draft: person ? draftPick(id) : undefined, person };
+  return {
+    birthMatched: !!birthDate && dates.length === 1 && dates[0] === birthDate,
+    files,
+    draft: person ? draftPick(id) : undefined,
+    person,
+  };
 }
 function portraitFiles(name: string, images?: Claim[]) {
   const key = simplify(name);
