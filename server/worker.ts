@@ -1,5 +1,6 @@
 import { Gateway } from "./api.ts";
 import type { AccessStore } from "./eligibility.ts";
+import type { QuotaStore } from "./quota.ts";
 import { TwoWay, type TwoWayStore } from "./two-way.ts";
 
 type Env = {
@@ -14,9 +15,7 @@ export class Scores {
   private key?: string;
   constructor(
     state: {
-      storage: ConstructorParameters<typeof Gateway>[0] &
-        TwoWayStore &
-        AccessStore;
+      storage: QuotaStore & TwoWayStore & AccessStore;
       waitUntil?: (task: Promise<void>) => void;
     },
     env: Env,

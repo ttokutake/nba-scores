@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test, vi } from "vitest";
-import { type Budget, Gateway } from "../server/api.ts";
+import { Gateway } from "../server/api.ts";
+import type { Budget } from "../server/quota.ts";
 import { indexRoster, TwoWay, type TwoWayStore } from "../server/two-way.ts";
 
 const now = Date.parse("2026-12-27T01:00:00Z");
