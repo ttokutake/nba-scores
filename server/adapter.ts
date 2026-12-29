@@ -13,6 +13,8 @@ import {
   type Team,
 } from "../src/model.ts";
 
+import { hasConsistentTotals, markPlayIns } from "./play-in.ts";
+
 type Obj = Record<string, unknown>;
 function obj(v: unknown): Obj {
   if (!v || typeof v !== "object" || Array.isArray(v)) throw Error("object");
@@ -335,6 +337,7 @@ export function profile(raw: unknown, playerId: number): Profile {
   }
   const rows = (v: unknown): Obj[] =>
     Array.isArray(v) ? v.filter((r) => r && typeof r === "object") : [];
+  const valid = new Set<Profile["seasons"][number]>();
   const seasons = rows(p.seasons)
     .flatMap((r) => {
       const season = str(r.season);
@@ -343,21 +346,22 @@ export function profile(raw: unknown, playerId: number): Profile {
         !/^\d{4}-\d{2}$/.test(season)
       )
         return [];
-      return [
-        {
-          ...line(r),
-          season,
-          stage: str(r.stage),
-          team: knownTeam(r.team),
-          games: num(r.games),
-          astTo: seasonRatio(r),
-          fg: num(r.fg_pct),
-          three: num(r.tp_pct),
-          ft: num(r.ft_pct),
-        },
-      ];
+      const row = {
+        ...line(r),
+        season,
+        stage: str(r.stage),
+        team: knownTeam(r.team),
+        games: num(r.games),
+        astTo: seasonRatio(r),
+        fg: num(r.fg_pct),
+        three: num(r.tp_pct),
+        ft: num(r.ft_pct),
+      };
+      if (row.stage === "playoffs" && hasConsistentTotals(r)) valid.add(row);
+      return [row];
     })
     .sort((a, b) => b.season.localeCompare(a.season));
+  markPlayIns(seasons, valid);
   const recent = rows(p.last_games)
     .flatMap((r) => {
       const start = str(r.start);

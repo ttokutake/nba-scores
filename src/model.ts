@@ -137,6 +137,8 @@ export type Profile = {
   seasons: (Line & {
     season: string;
     stage: string;
+    playIn?: boolean;
+    splitRef?: string;
     team: Code | null;
     games: number | null;
     astTo: number | null;

@@ -177,6 +177,10 @@ html:has(dialog[open]) {
 .seasons [data-stage="RS"] {
   background: #eff3fb;
 }
+.seasons [data-stage="PI"] {
+  color: #08634f;
+  background: #e2f5ee;
+}
 .seasons [data-stage="PO"] {
   color: #9c1935;
   background: #fcecf0;

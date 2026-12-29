@@ -278,6 +278,7 @@ test("a birth-qualified career entry works independently of draft and photo, and
       date,
     );
   assert.deepEqual(match("1999-11-22"), {
+    birthMatched: true,
     person: { qid: "Q100987066", nba: "123" },
     draft: undefined,
     files: [],

@@ -45,3 +45,20 @@ diff -ru data/career "$work/out"
 ```
 
 対象を更新する場合は新しいキャッシュに `sources.json` を用意し、`--replay data/career` を外します。形式は `{"Q32860369":["1628983","Shai Gilgeous-Alexander"]}` です。Wikidataの本人・NBA選手IDと公開記事の対応を確認し、除外理由・版・移籍・数値の異常・ライセンスを確認してから索引を入れ替えます。元のHTML、照合用名簿は収録しません。
+
+## プレイインの区分照合
+
+英語版Wikipedia寄稿者による[大会表の使用版](https://en.wikipedia.org/w/index.php?oldid=1393218719)から、2023～2026年の東西の勝ち上がりとチーム別の試合数を [play-in.json](play-in.json) に転記しました。年はシーズン終了年です。大会表の選手別記事・得点欄は使いません。
+
+[選手記事の使用版一覧](career/SOURCES.md)と同じ版の NBA Playoffs 表から、進出チームで大会のプレイイン試合数を超えた行だけを [playoff-checks.json](playoff-checks.json) に抽出しました。選手・シーズン・当時のチームごとに出場数と1試合平均の得点、リバウンド、アシスト、スティール、ブロックを照合します。各項目の revision は使用版の番号です。選手 ID は [Wikidata（CC0）](https://www.wikidata.org/wiki/Wikidata:Licensing) に由来します。両加工ファイルは [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) で提供します。アプリのコードと配信元の成績は対象外です。
+
+敗退チームの単独行は大会表で確認します。進出チームの2行は、既存の人物照合で生年月日と両IDを確認し、長い方の行だけが本戦記録と一致するときに限り、残る大会試合数以内の行に PI を表示します。重複、欠測、矛盾、照合失敗なら元の区分を維持します。数値・並び・過年度の補完行は変更しません。
+
+### 再生成
+
+大会表の使用版とチーム別の試合数を確認し、既存の過年度成績と同じ版のローカルキャッシュから以下を実行します。新規ダウンロードはありません。選手記事の版が異なる場合は中断します。
+
+```sh
+python3 scripts/prepare-career.py /path/to/cache data/playoff-checks.json --playoffs data/career
+pnpm exec biome format --write data/playoff-checks.json
+```

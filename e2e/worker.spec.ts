@@ -423,6 +423,18 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         headers: { "Retry-After": "3600" },
       });
     const data = fixture(path, rosterChanged);
+    if (path === "players/3?stage=all" && data) {
+      const totals = { pts: 11, ast: 0, reb: 3, stl: 0, blk: 1 };
+      (data.data as { seasons: unknown[] }).seasons.push({
+        season: "2023-24",
+        stage: "playoffs",
+        team: { id: 16 },
+        league: { slug: "nba" },
+        games: 1,
+        totals,
+        ...totals,
+      });
+    }
     if (missingAway && path === "games/2/players" && data) {
       const box = data.data as { away: { player: { id?: number } }[] };
       delete box.away[1].player.id;
@@ -1566,8 +1578,24 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await page.locator('[data-player="3"]').tap();
       await expect(modal).toContainText("シーズン成績");
       await expect(modal.locator(".bio")).not.toContainText("ドラフト");
-      await expect(credits.locator("p")).toHaveCount(1);
+      await expect(credits.locator("p")).toHaveCount(2);
       await expect(credits).toContainText("過年度成績は");
+      const pi = splits.getByRole("cell", { name: "プレーイン" });
+      await expect(pi).toHaveText("PI");
+      await expect(pi.locator("span")).toHaveCSS("color", "rgb(8, 99, 79)");
+      await expect(pi.locator("span")).toHaveAccessibleDescription(/大会表/);
+      await expect(
+        credits.locator("#play-in-credit a").first(),
+      ).toHaveAttribute(
+        "href",
+        "https://en.wikipedia.org/w/index.php?oldid=1393218719",
+      );
+      await expect(
+        credits.getByRole("link", { name: "PI区分の CC BY-SA 4.0" }),
+      ).toHaveAttribute(
+        "href",
+        "https://creativecommons.org/licenses/by-sa/4.0/",
+      );
       await expect(modal.locator("img")).toHaveCount(0);
       await expect(splits.last().locator("th")).toHaveText("2017-18LAL※");
       await expect(splits.last().locator("td:nth-child(5)")).toHaveText("3.6");
