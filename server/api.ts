@@ -19,6 +19,7 @@ import {
 } from "./adapter.ts";
 import { type AccessStore, PlayerAccess } from "./eligibility.ts";
 import { Portraits } from "./portraits.ts";
+import { type Budget, Quota, type QuotaStore } from "./quota.ts";
 import type { TwoWay } from "./two-way.ts";
 
 type Fixture = {
@@ -95,22 +96,6 @@ function route(path: string, eligible: Map<number, Fixture>) {
     };
   }
 }
-export type Budget = {
-  date: string;
-  day: number;
-  month: number;
-  until: number;
-  extra?: number;
-  rosters?: number;
-};
-const dailyLimit = 950,
-  monthlyLimit = 6800,
-  extraLimit = 80,
-  rosterLimit = 30;
-type Storage = {
-  get: (key: string) => Promise<Budget | undefined>;
-  put: (key: string, b: Budget) => Promise<void>;
-};
 type Result = {
   status: number;
   body: unknown;
@@ -141,7 +126,7 @@ export function reply(result: Result) {
 
 // One Durable Object for all visitors. Never persist SportAPI payloads.
 export class Gateway {
-  private storage: Storage;
+  private quota: Quota;
   private upstream: typeof fetch;
   private pending = new Map<string, Promise<Result>>();
   private cache = new Map<string, { expires: number; result: Result }>();
@@ -149,76 +134,23 @@ export class Gateway {
   private eligible = new Map<number, Fixture>();
   private access: PlayerAccess;
   private portraits = new Portraits();
-  private lock = Promise.resolve();
   private twoWay?: TwoWay;
   constructor(
-    storage: Storage,
+    storage: QuotaStore,
     upstream: typeof fetch = fetch,
     twoWay?: TwoWay,
     accessStore?: AccessStore,
   ) {
     this.access = new PlayerAccess(accessStore);
     this.twoWay = twoWay;
-    this.storage = storage;
+    this.quota = new Quota(storage);
     this.upstream = upstream.bind(globalThis);
-  }
-  private update(target: NonNullable<ReturnType<typeof route>>, pause = 0) {
-    const task = this.lock.then(async () => {
-      const clock = new Date();
-      const now = clock.getTime();
-      const date = clock.toISOString().slice(0, 10);
-      const old = await this.storage.get("quota");
-      const budget = {
-        date,
-        day: old?.date === date ? old.day : 0,
-        rosters: old?.date === date ? (old.rosters ?? 0) : 0,
-        extra: old?.date === date ? (old.extra ?? 0) : 0,
-        month: old?.date.slice(0, 7) === date.slice(0, 7) ? old.month : 0,
-        until: old?.until ?? 0,
-      };
-      if (pause) budget.until = Math.max(budget.until, now + pause * 1000);
-      else {
-        if (budget.until > now) return Math.ceil((budget.until - now) / 1000);
-        // Divide the balance at UTC midnight over the remaining calendar days.
-        const start = Date.parse(date);
-        const nextMonth = Date.UTC(
-          clock.getUTCFullYear(),
-          clock.getUTCMonth() + 1,
-          1,
-        );
-        const days = (nextMonth - start) / 86400000;
-        const allowance = Math.floor(
-          (monthlyLimit - budget.month + budget.day) / days,
-        );
-        if (
-          budget.month >= monthlyLimit ||
-          budget.day >= Math.min(dailyLimit, allowance) ||
-          (target.extra && budget.extra >= extraLimit) ||
-          (target.roster && budget.rosters >= rosterLimit)
-        ) {
-          const reset =
-            budget.month >= monthlyLimit ? nextMonth : start + 86400000;
-          return Math.ceil((reset - now) / 1000);
-        }
-        if (target.extra) budget.extra++;
-        if (target.roster) budget.rosters++;
-        budget.day++;
-        budget.month++;
-      }
-      await this.storage.put("quota", budget);
-      return 0;
-    });
-    this.lock = task.then(
-      () => {},
-      () => {},
-    );
-    return task;
   }
   private async load(
     target: NonNullable<ReturnType<typeof route>>,
     key: string,
   ): Promise<Result> {
-    const retry = await this.update(target);
+    const retry = await this.quota.reserve(target);
     if (retry) return error(429, "limit", retry);
     const response = await this.upstream(
       `https://sportapi.ai/api/basketball/${target.path}`,
@@ -229,11 +161,9 @@ export class Gateway {
       },
     );
     if (response.status === 429) {
-      const seconds = Math.max(
-        1,
-        Math.ceil(Number(response.headers.get("Retry-After")) || 60),
+      const seconds = await this.quota.pause(
+        response.headers.get("Retry-After"),
       );
-      await this.update(target, seconds);
       return error(429, "limit", seconds);
     }
     if (!response.ok)

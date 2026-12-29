@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { games, players, profile, standings } from "../server/adapter.ts";
-import { type Budget, Gateway, memoryGateway } from "../server/api.ts";
+import { Gateway, memoryGateway } from "../server/api.ts";
+import type { Budget } from "../server/quota.ts";
 import worker, { Scores } from "../server/worker.ts";
 import { codes, japan, shift } from "../src/model.ts";
 
