@@ -247,6 +247,7 @@ function profileContent(p: Profile) {
    <svg aria-hidden="true" viewBox="0 0 64 64" width="56" height="56" fill="currentColor">
      <circle cx="32" cy="21" r="12"/><path d="M8 56a24 19 0 0 1 48 0Z"/>
    </svg>
+   <small>読み込み中…</small>
  </div></div>
  <div class="season-section">${seasonTable(p.seasons)}</div>
  ${
@@ -355,9 +356,13 @@ function showProfile(button: HTMLButtonElement, recheck = false) {
       const credits = document.createElement("footer");
       credits.setAttribute("aria-label", "出典とライセンス");
       const lookup = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
+      const photoStatus = element(".portrait small");
+      const failed = () => {
+        if (!signal.aborted) photoStatus.textContent = "読み込み失敗";
+      };
       mediaFor(p, lookup)
         .then((info) => {
-          if (!info || lookup.aborted) return;
+          if (!info || lookup.aborted) return null;
           const { draft, files } = info;
           if (draft) {
             const line = element(".bio .draft");
@@ -389,10 +394,16 @@ function showProfile(button: HTMLButtonElement, recheck = false) {
           return info.photo;
         })
         .then((photo) => {
-          if (!photo || signal.aborted) return;
+          if (signal.aborted) return;
+          if (photo === null || lookup.aborted) return failed();
+          if (!photo) {
+            photoStatus.textContent = "No image";
+            return;
+          }
           const img = new Image();
           img.referrerPolicy = "no-referrer";
           img.alt = p.name;
+          img.onerror = failed;
           img.onload = () => {
             if (signal.aborted) return;
             img.setAttribute("aria-describedby", "photo-credit");
@@ -405,7 +416,7 @@ function showProfile(button: HTMLButtonElement, recheck = false) {
           };
           img.src = photo.url;
         })
-        .catch(() => {});
+        .catch(failed);
     })
     .catch(() => unavailable("network"));
 }

@@ -87,6 +87,8 @@ html:has(dialog[open]) {
   position: relative;
   display: grid;
   place-items: center;
+  align-content: center;
+  gap: 6px;
   min-height: clamp(196px, 62vw, 300px);
   background: #f4f6fa;
   color: #c7d2e5;

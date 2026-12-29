@@ -5,7 +5,7 @@ type Metadata = {
   expires: number;
   data: {
     person?: { qid: string; nba: string };
-    photo?: Awaited<ReturnType<typeof portrait>>;
+    photo?: Awaited<ReturnType<typeof portrait>> | null;
   };
 };
 function deadline(h: Headers, start: number) {
@@ -126,7 +126,8 @@ export class Portraits {
     const photo = info.files.length
       ? await portrait(info.files, signal, query).catch(() => {
           expires = 0;
-          return undefined;
+          // Preserve identity. Omission means a completed lookup with no usable photo.
+          return null;
         })
       : undefined;
     return { expires, data: { person: info.person, photo } };
