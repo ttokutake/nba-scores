@@ -1197,6 +1197,26 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     }
     expect(external).toHaveLength(2);
     expect(calls).toEqual(detailCalls);
+    // After an idle restart, only retry the failed away roster while the
+    // home roster and its 2W labels remain valid. Never extend their TTL.
+    for (const minutes of [16, 24 * 60 + 1]) {
+      await page.goBack();
+      await expect(page.locator(".game")).toBeVisible();
+      await empty.setOptions(options(true));
+      calls.length = 0;
+      await page.clock.setFixedTime(new Date(now.getTime() + minutes * 60000));
+      await page.locator(".game").tap();
+      await expect(roster).toBeVisible();
+      await expect(page.locator(".two-way")).toHaveCount(
+        minutes === 16 ? 2 : 0,
+      );
+      expect(calls).toEqual(
+        minutes === 16
+          ? [detailCalls[0], detailCalls[1], detailCalls[3]]
+          : detailCalls,
+      );
+    }
+    await page.clock.setFixedTime(now);
     const modal = page.getByRole("dialog");
     for (const width of [320, 390, 768]) {
       await page.setViewportSize({ width, height: 700 });
