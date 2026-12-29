@@ -557,7 +557,7 @@ async function load<T>(
     if (signal.aborted) return;
     if (body.ok) show(body.data, body.rosters);
     // A sleeping Durable Object may have lost its in-memory game list.
-    else if (recoverGame && body.error === "game") render(true);
+    else if (recoverGame && body.error === "game") render(true, game);
     else element.innerHTML = notice(body.error, rank);
   } catch {
     if (!signal.aborted) element.innerHTML = notice("network", rank);
@@ -772,7 +772,7 @@ function detail(g: Game, recoverGame: boolean) {
 const gameRoute = () =>
   location.hash.match(/^#games\/(20\d\d-\d\d-\d\d)\/(\d+)$/);
 
-function render(refresh = false) {
+function render(refresh = false, recovering?: Game) {
   request?.abort();
   request = new AbortController();
   const rank = location.hash === "#standings";
@@ -819,10 +819,31 @@ function render(refresh = false) {
     else load<Table>("standings", content, showStandings, true);
     return;
   }
+  // A cold DO needs the schedule again. Keep only this fixture's rosters
+  // until we can check the matchup against the new schedule.
+  const saved =
+    recovering &&
+    sides.map((team) => {
+      const path = `games/${recovering.id}/roster/${team}`;
+      return { path, entry: details.get(path) };
+    });
   const show = (data: Game[]) => {
     games = data;
     if (route) {
       const match = data.find((g) => g.id === Number(route[2]));
+      if (
+        recovering &&
+        match?.box &&
+        match.id === recovering.id &&
+        sides.every((team) => match[team].code === recovering[team].code)
+      ) {
+        const now = Date.now();
+        for (const { path, entry } of saved ?? []) {
+          if (!entry || entry.expires <= now) continue;
+          const { twoWay } = entry.data as { twoWay?: ContractLabels };
+          if (twoWay && twoWay.expires > now) details.set(path, entry);
+        }
+      }
       if (match) return detail(match, !refresh);
       content.innerHTML = "<p>指定された試合が見つかりません。</p>";
       return;
