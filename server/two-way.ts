@@ -199,6 +199,9 @@ export class TwoWay {
     this.store = store;
     this.fetcher = fetcher.bind(globalThis);
   }
+  get inFlight() {
+    return this.pending;
+  }
   startRefresh() {
     this.background?.(this.refresh());
   }

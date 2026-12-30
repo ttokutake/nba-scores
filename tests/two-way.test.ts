@@ -30,6 +30,7 @@ function mock(initial?: Parameters<TwoWayStore["put"]>[1]) {
     corrupt: false,
     calls: 0,
     limited: false,
+    gate: undefined as Promise<void> | undefined,
     policy: "",
   };
   const start = (background?: (task: Promise<void>) => void) =>
@@ -37,6 +38,7 @@ function mock(initial?: Parameters<TwoWayStore["put"]>[1]) {
       storage,
       async (url) => {
         config.calls++;
+        await config.gate;
         if (config.fail) throw Error("offline");
         if (config.limited)
           return new Response(null, {
@@ -243,7 +245,7 @@ test("recover from the old REST 403, limit redirects to the public asset host", 
   assert.equal(calls, 1);
 });
 
-test("detail reassembles fresh components across box, 2W, away and no-store boundaries", async () => {
+function detailFixture() {
   const { config, start } = mock();
   config.updated = now - 36 * hour + 15000;
   let pending: Promise<void> | undefined;
@@ -315,8 +317,44 @@ test("detail reassembles fresh components across box, 2W, away and no-store boun
   );
   const get = (path: string) =>
     gateway.handle(new Request(`https://nba.test/api/games/${path}`), "test");
+  return {
+    get,
+    day,
+    config,
+    wait: () => pending,
+    counts: () => [boxes, home, away, config.calls],
+  };
+}
+
+test("pending labels share one read-only check across both rosters without extending their lifetime", async () => {
+  const { get, day, config, counts } = detailFixture();
+  config.csv += '\nVisitor 1,1610612760,00,31,"test,ignored",1,2027';
+  let resume!: () => void;
+  config.gate = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  assert.equal((await get("1/contracts")).status, 404);
   await get(day);
-  await pending;
+  const { rosters } = await (await get("1/detail")).json();
+  const home = rosters.home.data.pendingContracts;
+  const away = rosters.away.data.pendingContracts;
+  assert.notEqual(home, away);
+  const check = get("1/contracts");
+  resume();
+  const { data } = await (await check).json();
+  assert.deepEqual(data[home].ids, [401]);
+  assert.deepEqual(data[away].ids, [7]);
+  vi.setSystemTime(now + 15000);
+  assert.deepEqual(await (await get("1/contracts")).json(), { data: {} });
+  vi.setSystemTime(now + 121000);
+  assert.deepEqual(await (await get("1/contracts")).json(), { data: {} });
+  assert.deepEqual(counts(), [1, 1, 1, 1]);
+});
+
+test("detail reassembles fresh components across box, 2W, away and no-store boundaries", async () => {
+  const { get, day, config, wait, counts } = detailFixture();
+  await get(day);
+  await wait();
   config.fail = true;
   for (const [second, points, visitor] of [
     [0, 1, 1],
@@ -328,15 +366,14 @@ test("detail reassembles fresh components across box, 2W, away and no-store boun
     vi.setSystemTime(now + second * 1000);
     const response = await get("1/detail");
     const { data, rosters } = await response.json();
-    await pending;
+    await wait();
     assert.equal(response.status, 200);
-    assert.deepEqual([boxes, home, away], [points, 1, visitor]);
+    assert.deepEqual(counts(), [points, 1, visitor, second < 15 ? 1 : 2]);
     assert.equal(data.home[0].pts, points);
     assert.equal(rosters.home.data.members[0].id, p.id);
     assert.equal(rosters.home.seconds, 120 - second);
     assert.equal(rosters.away.data.members[0].name, `Visitor ${visitor}`);
     assert.equal(rosters.away.seconds, Math.max(0, 20 - second));
-    assert.equal(config.calls, second < 15 ? 1 : 2);
     if (second < 15) assert.deepEqual(rosters.home.data.twoWay.ids, [p.id]);
     else assert.equal(rosters.home.data.twoWay, undefined);
   }

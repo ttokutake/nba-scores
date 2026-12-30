@@ -303,6 +303,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
   const queries = { people: 0, photos: 0 };
   const external: string[] = [];
   let releaseAvailable = false;
+  let releaseGate: Promise<void> | undefined;
   let rosterChanged = false;
   let legacyTab = false;
   let missingAway = false;
@@ -398,7 +399,8 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
             "Cache-Control": "no-cache",
           },
         });
-      if (req.url === "https://release-assets.githubusercontent.com/mock")
+      if (req.url === "https://release-assets.githubusercontent.com/mock") {
+        await releaseGate;
         return new Reply(csv, {
           headers: {
             "Last-Modified": now.toUTCString(),
@@ -406,6 +408,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
             "Content-Disposition": `attachment; filename=rosters_${season}.csv`,
           },
         });
+      }
       return new Reply(null, { status: 403 });
     }
     calls.push(req.url);
@@ -586,13 +589,13 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         expect(r.headers.get("cache-control")).toBe("private, no-store");
       if (url.pathname.endsWith("/roster/home") && r.ok) {
         expect(r.headers.get("x-two-way-status")).toBe(
-          releaseAvailable ? "matched" : "csv-503",
+          releaseGate ? "loading" : releaseAvailable ? "matched" : "csv-503",
         );
       }
       let body = await r.text();
       if (url.pathname.endsWith("/detail") && r.ok)
         expect(JSON.parse(body).rosters.home.twoWayStatus).toBe(
-          releaseAvailable ? "matched" : "csv-503",
+          releaseGate ? "loading" : releaseAvailable ? "matched" : "csv-503",
         );
       if (
         url.pathname === games &&
@@ -1156,6 +1159,11 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     expect(external).toHaveLength(1);
     external.length = 0;
     releaseAvailable = true;
+    let resumeRelease!: () => void;
+    releaseGate = new Promise<void>((resolve) => {
+      resumeRelease = resolve;
+    });
+    requests.length = 0;
     await empty.setOptions(options(true));
     current = empty;
     calls.length = 0;
@@ -1167,6 +1175,21 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect.poll(() => external.length).toBe(2);
       await page.locator(".game").tap();
       const marked = page.locator(".two-way");
+      if (width === 320) {
+        // The box and roster render without waiting for the shared CSV.
+        try {
+          await expect(roster).toBeVisible();
+          await expect(marked).toHaveCount(0);
+          expect(requests).toEqual(["/api/games/2/detail"]);
+          await page.locator('[data-side="away"]').tap();
+          await page.locator('[data-side="home"]').tap();
+          await expect(roster).toBeVisible();
+          await expect(marked).toHaveCount(0);
+        } finally {
+          releaseGate = undefined;
+          resumeRelease();
+        }
+      }
       await expect(marked).toHaveText([
         "Sample Player",
         "New Alexander-Washington",
@@ -1208,6 +1231,9 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(marked).toHaveCount(2);
       await expect(note).toBeVisible();
     }
+    expect(requests.filter((path) => path.endsWith("/contracts"))).toHaveLength(
+      1,
+    );
     expect(external).toHaveLength(2);
     expect(calls).toEqual(detailCalls);
     // After an idle restart, only retry the failed away roster while the
