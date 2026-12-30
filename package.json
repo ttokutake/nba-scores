@@ -14,12 +14,14 @@
     "typecheck": "tsc --noEmit",
     "check:files": "knip --files",
     "check": "pnpm lint && pnpm check:files && pnpm typecheck",
-    "test": "vitest run tests",
+    "test": "pnpm test:model && vitest run tests",
+    "test:model": "quint run tests/spec/quota.qnt --backend typescript --seed 42 --max-samples 500 --max-steps 12 --verbosity 1 --invariants limits conservation cooldown",
     "test:e2e": "playwright test",
     "dry-run": "node scripts/release.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
+    "@informalsystems/quint": "0.35.1",
     "@playwright/test": "1.65.2",
     "@types/node": "26.6.11",
     "knip": "6.57.0",
