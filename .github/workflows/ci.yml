@@ -127,18 +127,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          runs="repos/$GITHUB_REPOSITORY/actions/workflows/codeql.yml/runs"
+          runs="repos/$GITHUB_REPOSITORY/actions/runs?branch=main&event=dynamic&head_sha=$GITHUB_SHA"
           for attempt in {1..60}; do
-            result=$(gh api "$runs?branch=main&event=push&head_sha=$GITHUB_SHA" \
-              --jq 'if .total_count == 1 then .workflow_runs[0].conclusion // "waiting" elif .total_count == 0 then "waiting" else "ambiguous" end')
+            result=$(gh api "$runs" | jq -er --arg sha "$GITHUB_SHA" '
+              [.workflow_runs[] | select(.path == "dynamic/github-code-scanning/codeql" and .name == "Push on main")] |
+              if length == 0 then "waiting"
+              elif length == 1 then
+                .[0] |
+                if .head_sha == $sha and .head_branch == "main" and .event == "dynamic" and .run_attempt == 1
+                then .conclusion // "waiting" else "unexpected" end
+              else "ambiguous" end')
             case "$result" in
-              success) exit 0 ;;
+              success) break ;;
               waiting) sleep 10 ;;
               *) echo "CodeQL: $result"; exit 1 ;;
             esac
           done
-          echo 'Timed out waiting for CodeQL'
-          exit 1
+          test "$result" = success || { echo 'Timed out waiting for CodeQL'; exit 1; }
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "26"
