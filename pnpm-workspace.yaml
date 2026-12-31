@@ -3,4 +3,7 @@ minimumReleaseAgeStrict: true
 minimumReleaseAgeIgnoreMissingTime: false
 allowBuilds:
   esbuild: false
+  protobufjs: false
   workerd: false
+overrides:
+  "@informalsystems/quint@0.35.1>tar": 8.2.2

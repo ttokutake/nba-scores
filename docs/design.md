@@ -121,3 +121,12 @@ SQLite 上で DO の `state.storage.get/put` を使う。Cloudflare が内部テ
 - [開発](../vite.config.ts#L6)は Vite が画面を配信し、API は workerd と SQLite を使う。保存場所は `.wrangler/vite/`。本番とは独立し、同じキーを使う場合のみ提供元の利用枠を共有する。
 - [合成試験](../tests/api.test.ts)では時計と保存先を差し替え、日付境界・同時取得・再起動を確認する。[利用枠](../tests/quota.test.ts)では日時形式の429、破損したカウンター、書き込み失敗、待機の競合を確認する。[2W](../tests/two-way.test.ts)と[写真](../tests/commons.test.ts)は取得失敗・失効も検証する。
 - [E2E](../e2e/worker.spec.ts) はビルドした Worker を workerd で実行する。上流は合成応答を使うため、本番の利用量・課金・外部サービスの可用性は測定しない。
+
+### SportAPI の予約を検査する範囲
+
+[Quint のモデル](../tests/spec/quota.qnt)は利用枠を残り回数で表す。今日もう1回使ったとして、月末まで毎日同じ回数を使えるかを掛け算で判定する。実装の切り捨て計算とは別に、日・月・追加・ロスターの各枠から必要な分だけ消費すること、古い429で待機を短縮しないことも検査する。
+
+- `pnpm test` では固定シードの TypeScript シミュレーションを実行する。[照合テスト](../tests/quota-model.test.ts)はモデルの境界例4本を別途取り出し、[試験専用の SQLite Durable Object](../tests/spec/quota-worker.ts) で実装の待機秒数と保存値を各操作後に比較する。残り1回で同じ要求2件と別の要求1件が競合するときは、上流の失敗を模擬して送信前の計上も確認する。
+- モデルは閏年の2月28日または29日の UTC 日付変更直前から4時点、4種類の初期残枠、新しい予約の成功は最大3回に限定する。429は予約済みの要求への応答として扱う。予約は直列化後の順序であり、全カレンダー、並行処理の全順序、ストレージ障害までの証明はしない。
+- [CI](../.github/workflows/ci.yml) の `checks` で、所有者が同一リポジトリから作成・実行した main 向け PR と保護された main への反映時に、関連ファイルの変更時または差分が不明なときだけ Java の TLC で到達可能な状態を探索する。結果は既存の `verify` に含める。公式配布物は復元時も展開前に SHA-256 を照合し、キャッシュ保存は保護された main に限る。
+- [Quint の tar 依存](../pnpm-workspace.yaml)は[脆弱性対策](https://github.com/advisories/GHSA-3wwj-8j6r-q339)で指定範囲を超えて固定している。更新時は通常の解決で修正版になるかを確認する。Java の前処理では gRPC の古い生成コードが [protobuf の DoS 警告](https://github.com/protocolbuffers/protobuf/security/advisories/GHSA-h4h5-3hr4-j3g2)を出す。警告は抑止せず、実行対象と時間を限定する。解消には上流の生成コードの更新が必要。
