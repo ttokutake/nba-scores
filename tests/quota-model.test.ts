@@ -112,7 +112,7 @@ test("Quint boundary traces agree with reservations and durable writes in SQLite
       const expected = steps.map((s) => {
         const pause = ["short", "long"].includes(s.event.kind);
         if (pause || s.event.sent) saved = budget(base, s);
-        // Denial before midnight waits one second and must not rewrite the ledger.
+        // 午前 0 時の直前に拒否したら 1 秒待ち、利用記録は書き換えない。
         const retry = s.until > s.now ? s.until - s.now : s.event.sent ? 0 : 1;
         return { retry, saved };
       });

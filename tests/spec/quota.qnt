@@ -1,6 +1,6 @@
-// One shared pool. A request consumes a ticket BEFORE I/O; no refund on failure.
-// A 429 from an already charged request may arrive late or out of order.
-// t=0 is the last second of Feb 28 (two days left) or Feb 29 (one day left).
+// 全利用者で枠を共有する。入出力の前に 1 回分を消費し、失敗しても戻さない。
+// 計上済みの要求に対する 429 応答は、遅れて届いたり順序が入れ替わったりすることがある。
+// t=0 は 2 月 28 日（残り 2 日）または 2 月 29 日（残り 1 日）の最後の 1 秒。
 module quota {
   type Tickets = { day: int, month: int, extra: int, roster: int, paced: int }
   var days: int
@@ -10,7 +10,7 @@ module quota {
   var attempts: int
   var event: { kind: str, before: Tickets, previous: int, sent: bool }
 
-  // Independently specified boundary examples, expressed in REMAINING calls.
+  // 境界条件の例を、残りの呼び出し回数で独立に定義する。
   pure def initial(s: str): Tickets =
     if (s == "pace") {day:851, month:102, extra:1, roster:1, paced:1}
     else if (s == "daily") {day:1, month:4800, extra:80, roster:30, paced:4800}
@@ -48,21 +48,21 @@ module quota {
                 roster:if (k == "roster") b.roster-1 else b.roster} else b,
     }
   }
-  // All orders through at most three new reservations; denied attempts and
-  // late 429s may repeat. Equal timestamps model serialized contenders.
+  // 新規予約は最大 3 件とし、すべての順序を試す。予約の拒否と遅れて届く 429 は
+  // 繰り返し発生しうる。同じ時刻で競合する要求を直列に処理する状況も表す。
   action step = {
     nondet op = Set("basic","extra","roster","long","short").oneOf()
     nondet t = now.to(3).oneOf()
     apply(op,t)
   }
 
-  // Afford the same number of calls on every remaining calendar day.
+  // 残りの各日で同じ回数を呼び出せるだけの枠を確保する。
   val remaining = if (now == 0) days else if (days == 1) 31 else 1
   val limits = {
     val b = event.before
     val k = event.kind
-    // Buying one more ticket must leave enough to repeat today's spend
-    // on every later day. No division and no reference to the paced field.
+    // さらに 1 回分を予約しても、翌日以降の各日に今日と同じ回数を使える枠を残す。
+    // 除算は使わず、paced フィールドも参照しない。
     val affordable = b.day > 0 and (951-b.day) * (remaining-1) < b.month and
       (k == "basic" or (b.extra > 0 and
         (k == "extra" or (k == "roster" and b.roster > 0))))

@@ -1,14 +1,14 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname } from "node:path";
 
-// Keep the origin check and the embedded assets in the same tested entry.
+// オリジン検証と埋め込み資材を同じエントリーポイントにまとめてテストする。
 const types = {
   ".html": "text/html",
   ".css": "text/css",
   ".js": "text/javascript",
 };
-// Only Vite outputs with the default [name]-[hash] pattern are immutable.
-// A file copied into dist/assets can look versioned without being in the build.
+// 不変として扱うのは、既定の [name]-[hash] 形式で Vite が出力したファイルだけ。
+// dist/assets にコピーしただけのファイルも、名前だけではビルド成果物と区別できない。
 const manifest = JSON.parse(readFileSync("dist/.vite/manifest.json", "utf8"));
 const versioned = new Set(
   Object.values(manifest)

@@ -34,8 +34,8 @@ function deadline(h: Headers, start: number) {
   return Number.isFinite(until) ? until : 0;
 }
 
-// Lifetime and cardinality are bounded by the gateway's 64 in-memory entries.
-// No source bodies, filenames list, birth dates or image bytes in this cache.
+// 保持期間と件数は、ゲートウェイのメモリキャッシュ（上限 64 件）に従う。
+// 取得元の応答本文、ファイル名一覧、生年月日、画像本体はここに保存しない。
 export class Portraits {
   private values = new WeakMap<Profile, Metadata>();
   private pending = new WeakMap<Profile, Promise<Metadata | undefined>>();
@@ -129,7 +129,7 @@ export class Portraits {
     const photo = info.files.length
       ? await portrait(info.files, signal, query).catch(() => {
           expires = 0;
-          // Preserve identity. Omission means a completed lookup with no usable photo.
+          // 本人の照合結果は残す。写真欄の省略は、照会が完了して使える写真がなかった場合に限る。
           return null;
         })
       : undefined;

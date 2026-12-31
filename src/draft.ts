@@ -1,4 +1,4 @@
-// The data indexes are separate from the code. See data/README.md.
+// データ索引はコードと分けて管理する。data/README.md を参照。
 import careerTitles from "../data/career/qualified.json" with { type: "json" };
 import data from "../data/draft.json" with { type: "json" };
 import { normalizedName } from "./model.ts";
@@ -6,7 +6,7 @@ import { normalizedName } from "./model.ts";
 const picks: Record<string, (number | string)[]> = data.picks;
 const revisions: Record<string, number> = data.revisions;
 
-// Use only public titles in the verified indexes, never search by date of birth.
+// 検証済み索引にある公開記事名だけを使い、生年月日では検索しない。
 export function qualifiedArticle(name: string, birthDate?: string | null) {
   if (!birthDate) return;
   const title = normalizedName(

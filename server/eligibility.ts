@@ -10,8 +10,8 @@ export type AccessStore = {
 };
 type Entry = { id?: number; expires: number; persist: boolean };
 
-// This is an allowlist, not a bearer token. Entries can only come from NBA
-// records. A digest supplied for one player cannot authorize a different ID.
+// NBA の記録だけを登録できる許可リストで、Bearer トークンとしては使えない。
+// ある選手のダイジェストで別の選手 ID の照会は許可しない。
 export class PlayerAccess {
   private entries = new Map<string, Entry>();
   private store?: AccessStore;
@@ -42,7 +42,7 @@ export class PlayerAccess {
     return this.ready;
   }
   async allows(id: number, name: string | null) {
-    // Old open tabs can only use IDs seen in this process, as before.
+    // 古いタブで使えるのは、従来どおりこのプロセスで確認済みの ID だけ。
     if (name === null)
       return [...this.entries.values()].some(
         (v) => v.id === id && v.expires > Date.now(),

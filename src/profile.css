@@ -80,7 +80,7 @@ html:has(dialog[open]) {
   font-size: 12px;
 }
 .bio .draft {
-  /* Reserve the label and two lines before the optional draft lookup. */
+  /* ドラフト情報の照会前に、ラベルと 2 行分の領域を確保する。 */
   min-height: 3lh;
 }
 .portrait {

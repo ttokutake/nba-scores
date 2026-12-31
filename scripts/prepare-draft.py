@@ -43,7 +43,7 @@ def rows(text):
                 continue
             link, = cells[2].xpath(".//a[starts-with(@href,'/wiki/')]/@href")
             title = unquote(link[6:].split("#")[0]).replace("_", " ")
-            # The first team made the pick. Later rights transfers are annotations.
+            # 最初のチームが指名球団。その後の交渉権の移動は注記として扱う。
             team = cells[5].text_content().split("(")[0].strip()
             yield title, int(cells[0].text_content()), int(cells[1].text_content()), teams[team]
 

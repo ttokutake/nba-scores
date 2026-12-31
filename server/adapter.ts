@@ -51,7 +51,7 @@ function teamCode(v: unknown) {
   if (!codes.includes(code)) throw Error("team");
   return code;
 }
-// SportAPI NBA IDs, keyed by the normalized abbreviations used by the app.
+// アプリで正規化したチーム略称をキーに、SportAPI の NBA チーム ID を引く。
 export const teamIds: Record<Code, number> = {
   ATL: 19,
   BKN: 7,
@@ -260,7 +260,7 @@ export function players(raw: unknown, game: number): Players {
   return { home: side(data.home), away: side(data.away) };
 }
 
-// A box score can be partial even when the game is marked final.
+// 試合終了と表示されていても、成績が一部しか届いていないことがある。
 export function completeBox(
   raw: unknown,
   box: Players,
@@ -309,7 +309,7 @@ function knownTeam(value: unknown) {
   return codes.find((c) => teamIds[c] === team.id) ?? null;
 }
 
-// Use one season/team/stage throughout. Never average game ratios or mix totals with averages.
+// 同じシーズン・チーム・区分の値だけを使う。試合ごとの比率を平均したり、合計と平均を混ぜたりしない。
 function seasonRatio(row: Obj) {
   const totals = row.totals as Obj | undefined;
   const useTotals = num(totals?.ast) !== null && num(totals?.tov) !== null;

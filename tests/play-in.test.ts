@@ -8,7 +8,7 @@ import { addHistory } from "../src/career.ts";
 
 const curry = { qid: "Q352159", nba: "201939" };
 function split(season: string, games: number, points: number) {
-  // Synthetic counting stats. The comparison line below uses only the Wikipedia projection.
+  // 集計用の数値は合成データ。下の比較対象行には Wikipedia から抽出したデータだけを使う。
   const totals = { pts: points, reb: 2, ast: 1, stl: 0, blk: 0 };
   return {
     season,

@@ -5,7 +5,7 @@ import react from "@vitejs/plugin-react";
 import { build, defineConfig, type ViteDevServer } from "vite";
 
 async function devWorker(server: ViteDevServer) {
-  // Bundle just the API entry in memory. Vite serves the UI and handles HMR.
+  // API のエントリーだけをメモリ上でまとめる。画面の配信と HMR は Vite が担う。
   const config = JSON.parse(readFileSync("wrangler.jsonc", "utf8"));
   const bundle = await build({
     configFile: false,
@@ -15,7 +15,7 @@ async function devWorker(server: ViteDevServer) {
   });
   if (!("output" in bundle)) throw new Error("Expected one Worker bundle");
   const [entry] = bundle.output;
-  // Apply the usual Vite config restart to changes in the Worker graph.
+  // Worker の依存関係が変わったときも、通常の Vite 設定変更と同じように再起動する。
   server.config.configFileDependencies.push(
     resolve("wrangler.jsonc"),
     ...Object.keys(entry.modules),
@@ -40,7 +40,7 @@ async function devWorker(server: ViteDevServer) {
         ],
         durableObjects: { SCORES: { className: "Scores", useSQLite: true } },
         bindings: key ? { SPORTAPI_KEY: "local" } : {},
-        // Node handles the Cloud HTTPS proxy, trusted roots and the actual key.
+        // Cloud の HTTPS プロキシ、信頼するルート証明書、実際のキーは Node 側で扱う。
         outboundService(req: Request) {
           const headers = new Headers({ "Accept-Encoding": "identity" });
           const agent = req.headers.get("User-Agent");
@@ -54,7 +54,7 @@ async function devWorker(server: ViteDevServer) {
           return fetch(req.url, {
             headers,
             redirect: "manual",
-            // Miniflare does not always propagate cancellation to Node.
+            // Miniflare から Node にキャンセルが伝わらない場合がある。
             signal: AbortSignal.any([req.signal, AbortSignal.timeout(10_000)]),
           });
         },

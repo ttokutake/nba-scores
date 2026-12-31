@@ -6,7 +6,7 @@ import {
   type Side,
   sides,
 } from "./model.ts";
-// Reuse only details from the current schedule in this tab. A reload starts fresh.
+// このタブで現在の日程に属する詳細だけを再利用する。再読み込み時には引き継がない。
 export const details = new Map<string, { expires: number; data: unknown }>();
 export type Roster = {
   members: RosterPlayer[];
@@ -81,8 +81,8 @@ type ExtraRows = {
   added: RosterPlayer[];
   roster: Roster;
 };
-// Only explicit selection retries a failed roster. Keep the team's cooldown
-// across visits in this tab, but prefer a reusable success for this game.
+// 取得に失敗したロスターは明示的な選択時だけ再試行する。同じタブで再訪しても
+// チームごとの待機時間を守り、その試合で再利用できる成功結果があれば優先する。
 const rosterFailures = new Map<string, { until: number; message: string }>();
 export async function rosterRows(
   game: Game,
@@ -115,7 +115,7 @@ export async function rosterRows(
     if (!response.ok) throw Error("roster");
     const members: RosterPlayer[] = response.data.members;
     const extra = members
-      // An unidentified opponent can rule out a duplicate, never establish identity.
+      // 相手側で ID 不明の選手は重複を避けるためにだけ使い、本人確認の根拠にしない。
       .filter(
         (p) =>
           !recorded.some(
@@ -134,7 +134,7 @@ export async function rosterRows(
   }
 }
 
-// A cold DO can forget the game. Keep verified, unexpired rosters only if the matchup still agrees.
+// 再起動した DO が試合を保持していない場合、対戦カードが一致すれば検証済みで有効なロスターだけを残す。
 export async function loadSchedule(
   date: string,
   signal: AbortSignal,
@@ -165,7 +165,7 @@ export async function loadSchedule(
 
   return response;
 }
-// Only a user action may resolve a previously pending pair of rosters.
+// 照合待ちだった両チームのロスターは、利用者の操作時だけ再確認する。
 export function checkContracts(g: Game, signal: AbortSignal) {
   const pending = sides.flatMap((team) => {
     const entry = details.get(`games/${g.id}/roster/${team}`);

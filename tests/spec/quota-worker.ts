@@ -1,4 +1,4 @@
-// Test-only DO. Vite bundles this entry in memory, never into the public Worker.
+// テスト専用の DO。Vite でこのエントリーをメモリ上にまとめ、公開 Worker には含めない。
 import { Gateway } from "../../server/api.ts";
 import { type Budget, Quota, type QuotaStore } from "../../server/quota.ts";
 import { japan } from "../../src/model.ts";
@@ -41,7 +41,7 @@ export class Ledger {
       }
       if (!race) return Response.json(result);
 
-      // Only one ticket left. Two identical cache misses and one competing key.
+      // 残り枠は 1 回。同一キーでのキャッシュミス 2 件と、別のキーでの 1 件が競合する。
       Date.now = () => base;
       const charged: (Budget | undefined)[] = [];
       const gateway = new Gateway(this.store, async () => {

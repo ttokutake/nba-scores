@@ -1,7 +1,7 @@
 import { draftPick, qualifiedArticle } from "./draft.ts";
 import { normalizedName } from "./model.ts";
 
-// Query only the selected player's public English article. Never search by keywords.
+// 選択した選手の公開英語版記事だけを照会する。キーワード検索は行わない。
 const wiki = "https://www.wikidata.org/w/api.php";
 const commons = "https://commons.wikimedia.org/w/api.php";
 type WikiResponse = {
@@ -89,7 +89,7 @@ export function playerInfo(
       )
     );
   });
-  // Preserve the existing photo lookup. Only the data indexes use birth-qualified titles.
+  // 写真の照会方法は維持し、生年付きの記事名はデータ索引にだけ使う。
   const original = candidates.filter(([, item]) => {
     const title = item.sitelinks?.enwiki?.title;
     return (
@@ -226,7 +226,7 @@ export async function wikiPlayer(
   if (!data?.entities) return;
   return playerInfo(name, data.entities, birthDate);
 }
-// Upload timestamps can refer to a later crop. Compare only reliable capture dates.
+// アップロード日時は後で切り抜いたときのものかもしれない。信頼できる撮影日だけを比較する。
 function captured(info: Info) {
   const day = info.extmetadata.DateTimeOriginal?.value?.match(
     /^\d{4}-\d{2}-\d{2}(?= |T|$)/,
@@ -273,7 +273,7 @@ export async function portrait(
         date = day;
       }
     } catch {
-      // An invalid candidate must not displace a verified photo.
+      // 無効な候補で検証済みの写真を置き換えない。
     }
   }
   return best;
