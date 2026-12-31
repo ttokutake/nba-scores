@@ -278,6 +278,7 @@ async function checkAlignment(rows: Locator, first: number, last = first + 2) {
 
 test("実 Worker で公開ホスト、配信物、試合、順位、エラーを検証する", async ({
   page,
+  browserName,
 }) => {
   test.setTimeout(90000);
   const contents = readFileSync("bundle/release/index.js", "utf8");
@@ -936,7 +937,13 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         await stats.locator("thead th").first().hover();
         await expect
           .poll(async () => {
-            await page.mouse.wheel(direction * 1000, 0);
+            if (browserName === "webkit") {
+              // Mobile WebKit has no mouse wheel input.
+              await scroll.evaluate(
+                (el, sign) => el.scrollBy(sign * 1000, 0),
+                direction,
+              );
+            } else await page.mouse.wheel(direction * 1000, 0);
             return scroll.evaluate(
               (el, sign) =>
                 sign === 1
@@ -1097,9 +1104,12 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     await expect(page.locator(".game")).toBeVisible();
     expect(calls).toEqual([upstream + datePath(0)]);
     const requests: string[] = [];
+    const profileRequests: string[] = [];
     page.on("request", (r) => {
       const url = new URL(r.url());
       if (url.pathname.startsWith("/api/games/2/")) requests.push(url.pathname);
+      if (url.pathname.startsWith("/api/players/"))
+        profileRequests.push(url.pathname);
     });
     await page.locator(".game").tap();
     const roster = page.locator(".roster").first();
@@ -1601,6 +1611,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(added).toBeFocused();
       expect(await pos()).toEqual(before);
       await page.locator('[data-side="away"]').tap();
+      await page.locator('[data-player="3"]').focus();
       await page.locator('[data-player="3"]').tap();
       await expect(modal).toContainText("シーズン成績");
       await expect(modal.locator(".bio")).not.toContainText("ドラフト");
@@ -1631,6 +1642,14 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "aria-pressed",
         "true",
       );
+      // Forward reopens the same player without fetching the profile again.
+      const beforeForward = [...profileRequests];
+      await page.goForward();
+      await expect(pi).toHaveText("PI");
+      await page.goBack();
+      await expect(modal).toHaveCount(0);
+      await expect(page.locator('[data-player="3"]')).toBeFocused();
+      expect(profileRequests).toEqual(beforeForward);
       await page.locator('[data-side="home"]').tap();
     }
     await page.locator('[data-player="2"]').tap();

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
+import react from "@vitejs/plugin-react";
 import { build, defineConfig, type ViteDevServer } from "vite";
 
 async function devWorker(server: ViteDevServer) {
@@ -93,6 +94,7 @@ export default defineConfig({
     cors: false,
   },
   plugins: [
+    react(),
     {
       name: "nba-api",
       async configureServer(server) {
