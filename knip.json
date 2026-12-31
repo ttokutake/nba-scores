@@ -2,6 +2,7 @@
   "entry": ["server/worker.ts", "scripts/*.mjs"],
   "project": [
     "src/**/*.ts",
+    "src/**/*.tsx",
     "server/**/*.ts",
     "e2e/**/*.ts",
     "tests/**/*.ts",

@@ -24,10 +24,17 @@
     "@informalsystems/quint": "0.35.1",
     "@playwright/test": "1.65.2",
     "@types/node": "26.6.11",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
     "knip": "6.57.0",
     "typescript": "6.0.3",
     "vite": "8.4.1",
     "vitest": "4.1.12",
     "wrangler": "4.176.0"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   }
 }

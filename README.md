@@ -15,7 +15,7 @@ pnpm dev
 
 開発用 URL は http://127.0.0.1:3000 です。ポートは固定です。
 
-`pnpm dev` では画面を Vite が配信し、`/api/` は Wrangler 同梱の Miniflare で本番と同じ Worker と SQLite Durable Object を実行します。画面と API の変更は自動反映されます。配信用のハッシュ付き資材とヘッダーはビルド後の E2E で確認します。
+`pnpm dev` では React の画面を Vite が配信し、`/api/` は Wrangler 同梱の Miniflare で本番と同じ Worker と SQLite Durable Object を実行します。画面と API の変更は自動反映されます。配信用のハッシュ付き資材とヘッダーはビルド後の E2E で確認します。
 
 利用回数・上流の待機期限・選手照合用ダイジェスト・2W 照合情報は `.wrangler/vite/` に残ります。試合や選手の取得結果はメモリだけに保持します。同じ SportAPI キーを使うと提供元の利用枠は本番と共有します。
 
