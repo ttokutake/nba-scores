@@ -34,7 +34,7 @@ def number(value, percentage=False):
         raise ValueError(value)
     n = float(value)
     if percentage and n > 1:
-        # Invalid percentages (e.g. a missing decimal point) must not become real values.
+        # 小数点の欠落などで不正な成功率を実際の値として扱わない。
         print("Ignoring invalid shooting rate:", value, file=sys.stderr)
         return None
     if n > 100:
@@ -127,7 +127,7 @@ def read(cache, qid, title, fetch, revision=None):
 
 
 def playoff_index(cache, source, output):
-    # Reuse the offline source revisions. Never infer a postseason from missing rows.
+    # 保存済みの出典の版を再利用する。行の欠落からポストシーズンの出場を推測しない。
     brackets = json.loads((source.parent / "play-in.json").read_text())
     ids = json.loads((source / "ids.json").read_text())
     index = {}

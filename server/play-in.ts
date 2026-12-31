@@ -11,7 +11,7 @@ const players: Record<
 > = checks;
 const fields = ["pts", "reb", "ast", "stl", "blk"] as const;
 
-// An incomplete or inconsistent split is never evidence of a play-in appearance.
+// 欠損や矛盾のある成績行をプレーイン出場の根拠にしない。
 export function hasConsistentTotals(row: Record<string, unknown>) {
   const gp = row.games;
   const totals = row.totals as Record<string, unknown> | undefined;
@@ -34,8 +34,8 @@ export function hasConsistentTotals(row: Record<string, unknown>) {
   });
 }
 
-// Inspect all supplied splits before marking any row. Regular season trades
-// are irrelevant. Multiple postseason teams and duplicate rows fail closed.
+// 判定前に全行を確認する。レギュラーシーズン中の移籍は判定に影響しない。
+// ポストシーズンの所属が複数ある場合や行が重複する場合は判定を見送る。
 export function markPlayIns(rows: Row[], valid: Set<Row>) {
   for (const [year, bracket] of Object.entries(years)) {
     const group = rows.filter(
@@ -50,12 +50,12 @@ export function markPlayIns(rows: Row[], valid: Set<Row>) {
     const limit = bracket.advanced[team];
     if (!limit || group.length !== 2) continue;
     const short = group.filter((r) => Number(r.games) <= limit);
-    // The reference binds the later identity lookup to this profile snapshot.
+    // 後で行う本人照合を、この時点のプロフィールに参照値で結び付ける。
     if (short.length === 1) short[0].splitRef = crypto.randomUUID();
   }
 }
 
-// The other split must match an explicit, independently sourced PO row.
+// もう一方の成績行は、独立した出典で PO と明記された行と一致する必要がある。
 export function verifiedPlayIns(
   profile: Profile,
   person: { qid: string; nba: string },

@@ -41,7 +41,7 @@ export function ratioStyle(players: GameLine[], recent = false): CSSProperties {
     }
     const digits = result.split(/[.%]/)[0].length;
     const count = Math.max(2, fraction.length - 1) + digits;
-    // Keep both tracks as wide as the longest values on the selected team.
+    // 選択中のチームで最も長い値に合わせて、左右それぞれの表示幅を確保する。
     if (!recent) style[`--${key}-fraction`] = `"${fraction}"`;
     if (key === "at") {
       style["--at-sample"] = `"${result}"`;

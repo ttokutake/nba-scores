@@ -29,8 +29,8 @@ const groups = import.meta.glob<Group>("../data/career/career-*.json", {
   import: "default",
 });
 
-// A season is indivisible. Even a single provider row (any stage or team)
-// takes precedence over every row for that season in the offline index.
+// 補完の単位はシーズン全体。区分やチームを問わず配信元に 1 行でもあれば、
+// そのシーズンの行はオフライン索引から一切追加しない。
 export async function addHistory(
   person: { qid: string; nba: string },
   supplied: Supplied[],

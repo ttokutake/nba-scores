@@ -40,7 +40,7 @@ async function mediaFor(
   p: Profile,
   signal: AbortSignal,
 ): Promise<Media | undefined> {
-  // A non-shareable or evicted profile still supports the original direct lookup.
+  // プロフィールを共有できない場合やキャッシュから消えた場合も、従来の直接照会を利用できる。
   if (details.get(`players/${p.id}`)?.data === p) {
     const result = await read(
       `players/${p.id}/media`,
@@ -175,7 +175,7 @@ function ProfileContent({ profile: p }: { profile: Profile }) {
             setPiSource(match.revision);
           }
         }
-        // Missing optional shards must not disrupt the current season or image.
+        // 補完用の分割ファイルがなくても、今季の成績と画像は表示する。
         addHistory(info.person, rows)
           .then((history) => {
             if (!history || signal.aborted) return;

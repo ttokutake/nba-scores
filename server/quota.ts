@@ -20,7 +20,7 @@ type Reservation = { extra: boolean; roster?: number };
 type Change = Reservation | { pauseUntil: number };
 type Decision = { retry: number; save?: Budget };
 
-// Never reset a damaged record to an unused allowance.
+// 破損した記録を未使用の状態に戻さない。
 function validate(value: Budget) {
   const counts = [value?.day, value?.month, value?.until];
   if (value?.extra !== undefined) counts.push(value.extra);
@@ -44,7 +44,7 @@ function retryDeadline(header: string | null, now: number) {
     : now + 60000;
 }
 
-// Pure UTC budget transition. A denied reservation must not write to storage.
+// UTC 基準の利用枠を計算する純粋関数。予約を拒否した場合はストレージに書き込まない。
 function decide(
   old: Budget | undefined,
   target: Change,
@@ -66,7 +66,7 @@ function decide(
   } else {
     if (budget.until > now)
       return { retry: Math.ceil((budget.until - now) / 1000) };
-    // Divide the balance at UTC midnight over the remaining calendar days.
+    // UTC での午前 0 時の残り枠を、当日を含む残りの日数で割る。
     const start = Date.parse(date);
     const nextMonth = Date.UTC(
       clock.getUTCFullYear(),
@@ -97,7 +97,7 @@ function decide(
   };
 }
 
-// One queue per Scores instance. Only the read/check/write is serialized.
+// Scores のインスタンスごとにキューを 1 つ持ち、読み取り・判定・書き込みだけを直列化する。
 export class Quota {
   private storage: QuotaStore;
   private lock = Promise.resolve();

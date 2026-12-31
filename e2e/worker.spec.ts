@@ -728,7 +728,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         .first()
         .evaluate((img) => img.getBoundingClientRect().width);
       if (width === 320) {
-        // Eviction between the schedule and opening a game must not break the link.
+        // 日程取得後に DO が退避されても、リンクから試合を開けることを確認する。
         await mf.setOptions(options(true));
         expect(
           (await mf.dispatchFetch(`${origin}/api/games/2/players`)).status,
@@ -785,7 +785,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         await expect(main.getByText("Arena", { exact: true })).toBeVisible();
       await expect(main).not.toContainText("REB はリバウンド");
       await expect(removed).toHaveCount(0);
-      // Hold the schedule across paints so a transient calendar can't escape detection.
+      // カレンダーの一瞬の表示も検出できるよう、複数フレームにわたって日程の応答を保留する。
       let resume!: () => void;
       const pending = new Promise<void>((resolve) => {
         resume = resolve;
@@ -938,7 +938,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         await expect
           .poll(async () => {
             if (browserName === "webkit") {
-              // Mobile WebKit has no mouse wheel input.
+              // モバイル版 WebKit ではマウスホイールを使えない。
               await scroll.evaluate(
                 (el, sign) => el.scrollBy(sign * 1000, 0),
                 direction,
@@ -1092,7 +1092,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     ]);
     expect(calls.filter((url) => url.endsWith("/2/players"))).toHaveLength(1);
 
-    // Count SportAPI requests at the workerd outbound boundary, not browser fetches.
+    // SportAPI の呼び出し回数は、ブラウザの fetch と区別して workerd の送信時に数える。
     const cold = async () => {
       await mf.setOptions(options(true));
       calls.length = 0;
@@ -1165,7 +1165,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     await page.getByRole("link", { name: "日程・結果" }).tap();
     await page.getByLabel("日付を選択").fill(shift(date, 1));
     await expect(page.getByRole("alert")).toContainText("利用上限");
-    // Failed releases never block box scores or retry on every cold start.
+    // 名簿のリリース取得に失敗しても試合成績を表示し、起動のたびには再試行しない。
     expect(external).toHaveLength(1);
     external.length = 0;
     releaseAvailable = true;
@@ -1186,7 +1186,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await page.locator(".game").tap();
       const marked = page.locator(".two-way");
       if (width === 320) {
-        // The box and roster render without waiting for the shared CSV.
+        // 共有 CSV の取得を待たずに試合成績とロスターを表示する。
         try {
           await expect(roster).toBeVisible();
           await expect(marked).toHaveCount(0);
@@ -1246,8 +1246,8 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     );
     expect(external).toHaveLength(2);
     expect(calls).toEqual(detailCalls);
-    // After an idle restart, only retry the failed away roster while the
-    // home roster and its 2W labels remain valid. Never extend their TTL.
+    // アイドル後の再起動時、ホームのロスターと 2W 表示が有効な間は
+    // 取得に失敗したアウェイのロスターだけを再取得する。TTL は延長しない。
     for (const minutes of [16, 24 * 60 + 1]) {
       await page.goBack();
       await expect(page.locator(".game")).toBeVisible();
@@ -1269,7 +1269,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     const modal = page.getByRole("dialog");
     for (const width of [320, 390, 768]) {
       await page.setViewportSize({ width, height: 700 });
-      if (width !== 320) await page.reload(); // Cold browser tab, warm shared metadata.
+      if (width !== 320) await page.reload(); // タブのキャッシュを空にし、共有メタデータは再利用する。
       const baseline = { ...queries };
       const open = page.locator('[data-player="1"]');
       const failed =
@@ -1280,7 +1280,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
               timeout: 5000,
             })
           : undefined;
-      // Hold the metadata lookup until the profile and its reserved photo slot paint.
+      // プロフィールと写真用の領域が表示されるまで、メタデータの応答を保留する。
       let releaseMetadata!: () => void;
       const lookup = new Promise<void>((resolve) => {
         releaseMetadata = resolve;
@@ -1642,7 +1642,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         "aria-pressed",
         "true",
       );
-      // Forward reopens the same player without fetching the profile again.
+      // 「進む」で同じ選手を開き直すときはプロフィールを再取得しない。
       const beforeForward = [...profileRequests];
       await page.goForward();
       await expect(pi).toHaveText("PI");
@@ -1662,7 +1662,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       calls.filter((url) => url.startsWith(`${upstream}players/`)),
     ).toEqual([1, 100, 3, 2].map((n) => `${upstream}players/${n}?stage=all`));
 
-    // Leave a game open across an idle period and restart the shared object.
+    // 試合を開いたまま操作しない時間を設け、共有 DO を再起動する。
     await page.reload();
     await expect(roster).toBeVisible();
     await page.clock.setFixedTime(new Date(now.getTime() + 7200000));
@@ -1688,7 +1688,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       expect(calls).toEqual([`${upstream}players/${id}?stage=all`]);
     }
     await page.clock.setFixedTime(now);
-    // A tab from before the upgrade sends no hash. Keep the explicit recovery path.
+    // 更新前から開いているタブはハッシュを送らないため、手動で再確認できるようにする。
     legacyTab = true;
     await page.reload();
     await expect(roster).toBeVisible();
@@ -1738,7 +1738,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(player).toBeFocused();
       expect(await position()).toEqual(before);
     }
-    // An opponent without an ID must not suppress this team's roster.
+    // 相手チームの ID がなくても、自チームのロスターは表示する。
     missingAway = true;
     const attempts: string[] = [];
     await page.route("**/api/games/2/detail", async (route) => {

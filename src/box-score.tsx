@@ -263,7 +263,7 @@ export function BoxScore({ game, date, recover, retry }: Props) {
           }
         });
       }
-      // Both sides share one pending check on re-entry or explicit team selection.
+      // 試合の再訪時やチームの選択時は、保留分の照会を両チームで 1 回にまとめる。
       select.current = (side) => {
         checking ??= checkContracts(game, signal);
         show(side);

@@ -30,7 +30,7 @@ type Fixture = {
   scores: { home: number | null; away: number | null };
 };
 
-// SportAPI reports the last game update, not the time of the final buzzer.
+// SportAPI が返す時刻は試合情報の最終更新時刻で、試合終了時刻とは限らない。
 function playerTtl(fixture: Fixture, box: Players, raw: unknown) {
   if (!fixture.finalUpdate) return 900;
   const age = Date.now() - fixture.finalUpdate;
@@ -125,13 +125,13 @@ export function reply(result: Result) {
   return Response.json(result.body, { status: result.status, headers });
 }
 
-// One Durable Object for all visitors. Never persist SportAPI payloads.
+// 全利用者で 1 つの Durable Object を共有する。SportAPI の応答データは永続化しない。
 export class Gateway {
   private quota: Quota;
   private upstream: typeof fetch;
   private pending = new Map<string, Promise<Result>>();
   private cache = new Map<string, { expires: number; result: Result }>();
-  // Only validated NBA fixtures can authorize a player lookup. Never store the feed on disk.
+  // 検証済みの NBA の試合に限って選手の照会を許可する。配信データはディスクに保存しない。
   private eligible = new Map<number, Fixture>();
   private access: PlayerAccess;
   private portraits = new Portraits();
@@ -188,8 +188,8 @@ export class Gateway {
           return labels() ? "matched" : "unmatched";
         };
         if (labels) {
-          // Only a roster actually served while loading can be checked again.
-          // A new roster, even for the same team, must never match an old tab.
+          // 再確認できるのは、2W 情報の読み込み中に実際に返したロスターだけ。
+          // 同じチームでも、新しいロスターを古いタブのロスターと照合しない。
           let ref: string | undefined;
           contracts = () => (ref ? [ref, labels()] : undefined);
           data = {
@@ -278,7 +278,7 @@ export class Gateway {
     const url = new URL(req.url);
     if (req.method !== "GET") return reply(error(405, "method"));
     const media = /^\/api\/players\/[1-9]\d{0,9}\/media$/.test(url.pathname);
-    // Read only. Never enter the upstream cache-miss or refresh paths here.
+    // 読み取り専用。ここではキャッシュ未取得時や更新時の上流への問い合わせを行わない。
     const contracts =
       !url.search &&
       url.pathname.match(/^\/api\/games\/([1-9]\d{0,9})\/contracts$/);
@@ -351,7 +351,7 @@ export class Gateway {
     }
     if (!detail || result.status !== 200) return reply(result);
 
-    // Validate the box first. Missing IDs or quota failure must not fan out.
+    // 先に試合成績を検証し、ID の欠損や利用枠不足があれば該当する追加取得を行わない。
     const body = result.body as { data: Players };
     if (!id || this.eligible.get(id) !== target.fixture)
       return reply(error(404, "game"));
@@ -368,7 +368,7 @@ export class Gateway {
         if (roster) return this.cached(roster, key);
       }),
     );
-    // Each side keeps its own deadline, error and retry policy. Never cache the bundle.
+    // 期限、エラー、再試行条件はチームごとに管理する。一括応答はキャッシュしない。
     const rosters: Record<string, unknown> = {};
     for (const [i, part] of parts.entries()) {
       if (!part) continue;

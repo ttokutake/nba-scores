@@ -20,7 +20,7 @@ const request = (route = path) =>
 const base = { success: true, date, tz: "Asia/Tokyo" };
 const envelope = { ...base, data: [] };
 
-// Official dates only. IDs, scores and player records below are synthetic.
+// 実際の公式日程を使うのは日付だけ。以下の ID、得点、選手記録は合成データ。
 // https://www.nba.com/christmas/schedule
 const schedule = [
   ["SAS", "NYK", "25T17:00", "02:00"],

@@ -1,7 +1,7 @@
 // SportsDataverse, CC BY 4.0 (see README for source and limits).
 import { type Code, normalizedName } from "../src/model.ts";
 
-// NBA franchise IDs 1610612737–1610612766, independent of SportAPI IDs.
+// NBA の球団 ID は 1610612737–1610612766。SportAPI の ID とは別に扱う。
 const franchises: Code[] = [
   "ATL",
   "BOS",
@@ -41,7 +41,7 @@ const storageKey = "two-way:names:v1";
 type Snapshot = { updated: number; keys: string[] };
 type Entry = { next: number; snapshot?: Snapshot; issue?: string };
 
-// Persist only these short diagnostic codes, never a URL, response body or exception.
+// 永続化するのは次の短い診断コードだけ。URL、応答本文、例外は保存しない。
 class SourceFailure extends Error {
   readonly retryAt: number;
   constructor(code: string, retryAt = 0) {
@@ -74,7 +74,7 @@ async function digest(bytes: Uint8Array<ArrayBuffer>) {
 const fingerprint = (team: Code, name: string) =>
   digest(new TextEncoder().encode(JSON.stringify([team, name])));
 
-// The published schema has one record per line, including quoted fields with commas.
+// 公開スキーマでは、引用符で囲んだ項目にカンマを含む場合も 1 行に 1 レコードを収める。
 function split(line: string) {
   const fields: string[] = [];
   const field = /(?:"((?:[^"]|"")*)"|([^",]*))(,|$)/y;
@@ -135,7 +135,7 @@ async function download(fetcher: typeof fetch, now: number): Promise<Snapshot> {
     signal: AbortSignal.timeout(8000),
     headers: { "User-Agent": "nba-scores-roster" },
   };
-  // The public release asset supplies its own timestamp. No GitHub REST quota.
+  // 公開リリース資材の更新時刻を使うため、GitHub REST API の利用枠を消費しない。
   const request = { ...options, redirect: "manual" as const };
   let response = await fetcher(
     `https://github.com/${source}/download/${tag}/${file}`,
@@ -225,7 +225,7 @@ export class TwoWay {
   private async update() {
     const now = Date.now();
     const old = await this.store.get(storageKey);
-    // A legacy reservation with no snapshot or issue could hide a failure for 24 h.
+    // 旧形式の予約にスナップショットもエラー情報もないと、失敗を 24 時間見落とすおそれがある。
     if (
       old &&
       old.next > now &&
@@ -235,7 +235,7 @@ export class TwoWay {
       this.entry = old;
       return;
     }
-    // Survive eviction mid-download. Only success earns the full daily interval.
+    // 取得中の DO 退避に備える。次の取得まで丸 1 日空けるのは成功時だけ。
     const next = now + (old?.issue ? 6 : 1) * hours;
     this.entry = { next, issue: "interrupted" };
     await this.store.put(storageKey, this.entry);
@@ -281,7 +281,7 @@ export class TwoWay {
           key: await fingerprint(team, name),
         })),
     );
-    // Check the current index even when serving a cached roster.
+    // キャッシュしたロスターを返すときも、最新の索引で照合する。
     return () => {
       const snapshot = this.entry?.snapshot;
       if (!snapshot || !this.entry) return;
