@@ -102,6 +102,7 @@ type Result = {
   retry?: number;
   reuseUntil?: number;
   twoWayStatus?: () => string;
+  contracts?: () => [string, unknown] | undefined;
 };
 const error = (status: number, code: string, retry?: number): Result => ({
   status,
@@ -172,6 +173,7 @@ export class Gateway {
     const body = target.parse(raw);
     let data: unknown = body;
     let twoWayStatus: Result["twoWayStatus"];
+    let contracts: Result["contracts"];
     const source = this.twoWay;
     if (source && target.roster && "members" in body) {
       const code = codes.find((c) => teamIds[c] === target.roster);
@@ -185,13 +187,23 @@ export class Gateway {
           if (!labels) return "invalid-roster";
           return labels() ? "matched" : "unmatched";
         };
-        if (labels)
+        if (labels) {
+          // Only a roster actually served while loading can be checked again.
+          // A new roster, even for the same team, must never match an old tab.
+          let ref: string | undefined;
+          contracts = () => (ref ? [ref, labels()] : undefined);
           data = {
             ...body,
+            get pendingContracts() {
+              if (!source.inFlight) return undefined;
+              ref ??= crypto.randomUUID();
+              return ref;
+            },
             get twoWay() {
               return labels();
             },
           };
+        }
       }
     }
     let limit = target.ttl;
@@ -218,6 +230,7 @@ export class Gateway {
       status: 200,
       body: { data, fetchedAt: japan() },
       twoWayStatus,
+      contracts,
     };
     const policy = response.headers.get("Cache-Control") ?? "";
     const max = policy.match(/\bmax-age\s*=\s*"?(\d+)/i)?.[1];
@@ -265,6 +278,24 @@ export class Gateway {
     const url = new URL(req.url);
     if (req.method !== "GET") return reply(error(405, "method"));
     const media = /^\/api\/players\/[1-9]\d{0,9}\/media$/.test(url.pathname);
+    // Read only. Never enter the upstream cache-miss or refresh paths here.
+    const contracts =
+      !url.search &&
+      url.pathname.match(/^\/api\/games\/([1-9]\d{0,9})\/contracts$/);
+    if (contracts) {
+      if (!key) return reply(error(503, "unconfigured"));
+      const game = this.eligible.get(Number(contracts[1]));
+      if (!game || !validDay(game.date)) return reply(error(404, "game"));
+      await this.twoWay?.inFlight;
+      const data: Record<string, unknown> = {};
+      for (const side of sides) {
+        const hit = this.cache.get(`teams/${game[side]}/roster`);
+        if (!hit || hit.expires <= Date.now()) continue;
+        const pair = hit.result.contracts?.();
+        if (pair) data[pair[0]] = pair[1];
+      }
+      return reply({ status: 200, body: { data } });
+    }
     const detail = url.pathname.match(
       /^\/api\/games\/([1-9]\d{0,9})\/detail(?:\/(home|away))?$/,
     );

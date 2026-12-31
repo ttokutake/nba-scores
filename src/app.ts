@@ -526,11 +526,16 @@ function notice(code: string, rank: boolean) {
 }
 // Reuse only details from the current schedule in this tab. A reload starts fresh.
 const details = new Map<string, { expires: number; data: unknown }>();
+type Roster = {
+  members: RosterPlayer[];
+  twoWay?: ContractLabels;
+  pendingContracts?: string;
+};
 type Included = Partial<
   Record<
     Side,
     {
-      data?: { members: RosterPlayer[]; twoWay?: ContractLabels };
+      data?: Roster;
       error?: string;
       retryAfter?: number;
       seconds: number;
@@ -614,9 +619,8 @@ const rosterNames = new Intl.Collator("en", { sensitivity: "base" });
 type ContractLabels = { ids: number[]; updated: number; expires: number };
 type ExtraRows = {
   html: string;
-  members: RosterPlayer[];
   added: RosterPlayer[];
-  twoWay?: ContractLabels;
+  roster: Roster;
 };
 // Only explicit selection retries a failed roster. Keep the team's cooldown
 // across visits in this tab, but prefer a reusable success for this game.
@@ -669,7 +673,7 @@ async function rosterRows(
         return `<tr class="roster"><th scope="row" aria-label="${name}（現ロスター・試合記録なし）">${playerName(p)}</th>${"<td>-</td>".repeat(12)}</tr>`;
       })
       .join("");
-    return { html, members, added: extra, twoWay: response.data.twoWay };
+    return { html, added: extra, roster: response.data };
   } catch {
     return failure(
       "ロスターを取得できませんでした。少し待ってチーム名を再選択してください。",
@@ -683,7 +687,7 @@ function markContracts(
   extra: ExtraRows,
   signal: AbortSignal,
 ) {
-  const labels = extra.twoWay;
+  const labels = extra.roster.twoWay;
   if (
     !labels ||
     !Array.isArray(labels.ids) ||
@@ -698,7 +702,7 @@ function markContracts(
   const marked: HTMLElement[] = [];
   for (const [i, p] of rows.entries()) {
     if (!p.id || !labels.ids.includes(p.id)) continue;
-    const member = extra.members.find((m) => m.id === p.id);
+    const member = extra.roster.members.find((m) => m.id === p.id);
     const name = normalizedName(p.name);
     if (
       !member ||
@@ -754,6 +758,32 @@ function detail(g: Game, recoverGame: boolean) {
     box.innerHTML = "<p>選手成績は未配信です。</p>";
     return;
   }
+  // Check previously pending labels only on re-entry or an explicit selection.
+  // Both sides share one lookup. Keep the box and roster deadlines intact.
+  const signal = request.signal;
+  let checking: Promise<void> | undefined;
+  function checkContracts() {
+    if (checking) return;
+    const pending = sides.flatMap((team) => {
+      const entry = details.get(`games/${g.id}/roster/${team}`);
+      if (!entry || entry.expires <= Date.now()) return [];
+      const roster = entry.data as Roster;
+      return roster.pendingContracts
+        ? [{ entry, roster, ref: roster.pendingContracts }]
+        : [];
+    });
+    if (!pending.length) return;
+    checking = read(`games/${g.id}/contracts`, signal)
+      .then(({ ok, data }) => {
+        if (signal.aborted || !ok) return;
+        for (const { entry, roster, ref } of pending) {
+          if (entry.expires > Date.now()) roster.twoWay = data[ref];
+          delete roster.pendingContracts;
+        }
+      })
+      .catch(() => {});
+  }
+  checkContracts();
   load<Players>(
     `games/${g.id}/players`,
     box,
@@ -795,13 +825,20 @@ function detail(g: Game, recoverGame: boolean) {
             return;
           }
           body.insertAdjacentHTML("beforeend", extra.html);
-          markContracts(body, data[selected], extra, signal);
+          const mark = () => {
+            if (!signal.aborted && body.isConnected)
+              markContracts(body, data[selected], extra, signal);
+          };
+          if (checking && extra.roster.pendingContracts)
+            void checking.then(mark);
+          else mark();
         });
       };
       showPlayers();
       const buttons = box.querySelectorAll<HTMLButtonElement>("[data-side]");
       for (const button of buttons) {
         button.onclick = () => {
+          checkContracts();
           side = button.dataset.side as Side;
           for (const item of buttons)
             item.setAttribute("aria-pressed", String(item === button));
