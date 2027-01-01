@@ -32,7 +32,7 @@ export function Notice({
   conference,
 }: {
   code?: string;
-  retry: () => void;
+  retry?: () => void;
   conference?: "west" | "east";
 }) {
   if (!code) return <p role="status">読み込み中…</p>;
@@ -92,7 +92,7 @@ export function Notice({
   return (
     <p role="alert">
       {message[code] ?? "データを取得できませんでした。"}{" "}
-      <button type="button" data-reload="" onClick={retry}>
+      <button type="button" data-reload="" onClick={retry} disabled={!retry}>
         再試行
       </button>
     </p>

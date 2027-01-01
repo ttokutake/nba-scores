@@ -25,7 +25,7 @@ type Photo = NonNullable<Awaited<ReturnType<typeof portrait>>>;
 type Draft = ReturnType<typeof draftPick>;
 type Props = RosterPlayer & {
   team: Side;
-  game: number;
+  game: Game;
   date: string;
   roster: boolean;
 };
@@ -42,11 +42,9 @@ async function mediaFor(
 ): Promise<Media | undefined> {
   // プロフィールを共有できない場合やキャッシュから消えた場合も、従来の直接照会を利用できる。
   if (details.get(`players/${p.id}`)?.data === p) {
-    const result = await read(
-      `players/${p.id}/media`,
-      signal,
-      await nameDigest(p.name),
-    );
+    const result = await read(`players/${p.id}/media`, signal, {
+      nameHash: await nameDigest(p.name),
+    });
     if (result.ok) {
       const { person, photo, playIn } = result.data;
       return {
@@ -342,36 +340,65 @@ export function PlayerProfile({ id, name, game, date, roster, team }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [p, setProfile] = useState<Profile>();
   const [error, setError] = useState<string>();
-  const [attempt, setAttempt] = useState({ recheck: false });
+  const [retryAfter, setRetryAfter] = useState(0);
   useLayoutEffect(() => {
     const node = dialog.current;
     node?.showModal();
     return () => node?.close();
   }, []);
   useEffect(() => {
+    if (!retryAfter) return;
+    // 月末までの長い待機もブラウザのタイマー上限を超えないようにする。
+    const seconds = Math.min(retryAfter, 86400);
+    const timer = window.setTimeout(
+      () => setRetryAfter(retryAfter - seconds),
+      seconds * 1000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [retryAfter]);
+  useEffect(() => {
+    if (error) return;
     const controller = new AbortController();
     const { signal } = controller;
     const matches = (row: { id: number | null; name: string }) =>
       row.id === id && normalizedName(row.name) === normalizedName(name);
     async function load() {
-      if (attempt.recheck) {
+      const nameHash = await nameDigest(name);
+      const profile = () => read(`players/${id}`, signal, { nameHash });
+      const first = await profile();
+      if (signal.aborted || first.status !== 404 || first.error !== "player")
+        return first;
+
+      // 照合切れのときだけ掲載元を一度確認する。DO に試合が残っていれば日程は不要。
+      const changed = { ok: false, error: "changed", data: undefined };
+      const path = `games/${game.id}/${roster ? `roster/${team}` : "players"}`;
+      const checkSource = () => read(path, signal, { recheck: true });
+      let source = await checkSource();
+      if (signal.aborted) return source;
+      if (
+        source.status === 404 &&
+        source.error === (roster ? "route" : "game")
+      ) {
         const schedule = await read(`games/${date}`, signal);
         if (signal.aborted || !schedule.ok) return schedule;
-        const changed = { ok: false, error: "changed", data: undefined };
-        if (!schedule.data.some((g: Game) => g.id === game && g.box))
+        if (
+          !schedule.data.some(
+            (g: Game) =>
+              g.id === game.id && g.box && g[team].code === game[team].code,
+          )
+        )
           return changed;
-        const path = `games/${game}/${roster ? `roster/${team}` : "players"}`;
-        details.delete(path);
-        const source = await read(path, signal);
-        if (signal.aborted || !source.ok) return source;
-        const rows = roster ? source.data.members : source.data[team];
-        if (!rows.some(matches)) return changed;
+        source = await checkSource();
       }
-      return read(`players/${id}`, signal, await nameDigest(name));
+      if (signal.aborted || !source.ok) return source;
+      const rows = roster ? source.data.members : source.data[team];
+      return rows.some(matches) ? profile() : changed;
     }
     load()
       .then((response) => {
         if (signal.aborted) return;
+        if ("retryAfter" in response && response.retryAfter)
+          setRetryAfter(response.retryAfter);
         if (!response.ok) setError(response.error ?? "network");
         else if (!matches(response.data)) setError("changed");
         else setProfile(response.data);
@@ -380,11 +407,9 @@ export function PlayerProfile({ id, name, game, date, roster, team }: Props) {
         if (!signal.aborted) setError("network");
       });
     return () => controller.abort();
-  }, [id, name, date, game, team, roster, attempt]);
-  const expired = error === "player";
+  }, [id, name, date, game, team, roster, error]);
   function retry() {
     setError(undefined);
-    setAttempt({ recheck: expired });
   }
   return createPortal(
     <dialog
@@ -409,20 +434,12 @@ export function PlayerProfile({ id, name, game, date, roster, team }: Props) {
       <div className="profile-content" aria-live="polite">
         {p ? (
           <ProfileContent profile={p} />
-        ) : error === "changed" || (expired && attempt.recheck) ? (
+        ) : error === "changed" || error === "player" ? (
           <p role="alert">
             選手を確認できません。試合を再読み込みしてください。
           </p>
-        ) : expired ? (
-          <p role="alert">
-            選手の再確認が必要です。
-            <br />
-            <button type="button" onClick={retry}>
-              再確認して開く
-            </button>
-          </p>
         ) : (
-          <Notice code={error} retry={retry} />
+          <Notice code={error} retry={retryAfter ? undefined : retry} />
         )}
       </div>
     </dialog>,

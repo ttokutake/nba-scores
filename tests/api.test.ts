@@ -974,6 +974,92 @@ test("a verified player survives an idle restart, with gates and quota intact", 
   assert.equal(records.get("unrelated"), "untouched");
 });
 
+test("成績を再取得しても、キャッシュ済みの名簿で確認した同一選手の期限は短縮しない", async () => {
+  const { nameDigest } = await import("../src/identity.ts");
+  const start = Date.now();
+  const calls: string[] = [];
+  const gateway = memoryGateway(async (url) => {
+    const endpoint = String(url).split("/basketball/")[1];
+    calls.push(endpoint);
+    if (endpoint.startsWith("games/date/"))
+      return Response.json({ ...base, data: [finished] });
+    if (endpoint === "games/1/players")
+      return Response.json(complete, {
+        headers: { "Cache-Control": "max-age=30", Age: "20" },
+      });
+    if (endpoint === "teams/1/roster")
+      return Response.json(
+        {
+          success: true,
+          team: { id: 1 },
+          data: [{ id: 1, name: "Sámple", team_id: 1 }],
+        },
+        { headers: { "Cache-Control": "max-age=60" } },
+      );
+    return Response.json({ success: true, data: { id: 1, name: "Sample" } });
+  });
+  const read = (req: Request) => gateway.handle(req, "test");
+  const player = async (id: number, name: string) => {
+    const req = request(`/api/players/${id}`);
+    req.headers.set("X-Player-Name-Hash", await nameDigest(name));
+    return (await read(req)).status;
+  };
+  await read(request());
+  const detail = () => read(request("/api/games/1/detail/home"));
+  assert.equal((await detail()).status, 200);
+  vi.setSystemTime(start + 10000);
+  assert.equal((await detail()).status, 200);
+  assert.deepEqual(calls.slice(1), [
+    "games/1/players",
+    "teams/1/roster",
+    "games/1/players",
+  ]);
+  vi.setSystemTime(start + 20000);
+  assert.equal(await player(2, "Sample"), 404);
+  assert.equal(await player(1, "Other"), 404);
+  assert.equal(await player(1, "Sample"), 200);
+  assert.equal(await player(1, "Sample"), 200);
+  vi.setSystemTime(start + 60000);
+  assert.equal(await player(1, "Sample"), 404);
+  assert.deepEqual(calls.slice(4), ["players/1?stage=all"]);
+});
+
+test("保存禁止の照合は既存の保存期限を消去も延長もしない", async () => {
+  const { PlayerAccess } = await import("../server/eligibility.ts");
+  const { nameDigest } = await import("../src/identity.ts");
+  const hash = await nameDigest("Test");
+  const rows = [{ id: 1, name: "Test" }];
+  let saved: [string, number][] = [];
+  const restart = () =>
+    new PlayerAccess({
+      get: async () => saved,
+      put: async (_, v) => {
+        saved = v;
+      },
+    });
+  const start = Date.now();
+  await restart().record(rows, 60000);
+  const original = saved;
+  const live = restart();
+  await live.record(rows, 10000);
+  vi.setSystemTime(start + 10000);
+  assert.equal(await live.allows(1, null), false);
+  assert.equal(await live.allows(1, hash), true);
+  await live.record([...rows, { id: 2, name: "Test" }], 0);
+  assert.deepEqual(saved, original);
+  assert.equal(await restart().allows(1, hash), true);
+  assert.equal(await restart().allows(2, hash), false);
+  vi.setSystemTime(start + 60000);
+  assert.equal(await restart().allows(1, hash), false);
+  assert.equal(await live.allows(1, hash), true);
+  await live.record(rows, 5000);
+  vi.setSystemTime(start + 65000);
+  assert.equal(await restart().allows(1, hash), false);
+  assert.equal(await live.allows(1, hash), true);
+  vi.setSystemTime(start + 10000 + 86400000);
+  assert.equal(await live.allows(1, hash), false);
+});
+
 test("eligibility caps at 1200 and respects shorter retention and storage failures", async () => {
   const { PlayerAccess } = await import("../server/eligibility.ts");
   const { nameDigest } = await import("../src/identity.ts");
