@@ -1,10 +1,23 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { games, players, profile, standings } from "../server/adapter.ts";
-import { Gateway, memoryGateway } from "../server/api.ts";
+import { Gateway } from "../server/api.ts";
 import type { Budget } from "../server/quota.ts";
 import worker, { Scores } from "../server/worker.ts";
 import { codes, japan, shift } from "../src/model.ts";
+
+function memoryGateway(upstream: typeof fetch) {
+  let budget: Budget | undefined;
+  return new Gateway(
+    {
+      get: async () => budget,
+      put: async (_, b) => {
+        budget = b;
+      },
+    },
+    upstream,
+  );
+}
 
 const date = "2026-12-26";
 beforeEach(() => {
