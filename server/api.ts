@@ -19,7 +19,7 @@ import {
 } from "./adapter.ts";
 import { type AccessStore, PlayerAccess } from "./eligibility.ts";
 import { Portraits } from "./portraits.ts";
-import { type Budget, Quota, type QuotaStore } from "./quota.ts";
+import { Quota, type QuotaStore } from "./quota.ts";
 import type { TwoWay } from "./two-way.ts";
 
 type Fixture = {
@@ -109,7 +109,7 @@ const error = (status: number, code: string, retry?: number): Result => ({
   body: { error: code },
   retry,
 });
-export function reply(result: Result) {
+function reply(result: Result) {
   const headers = new Headers({
     "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
@@ -404,16 +404,4 @@ export class Gateway {
     }
     return work;
   }
-}
-export function memoryGateway(upstream?: typeof fetch) {
-  let budget: Budget | undefined;
-  return new Gateway(
-    {
-      get: async () => budget,
-      put: async (_, b) => {
-        budget = b;
-      },
-    },
-    upstream,
-  );
 }
