@@ -117,7 +117,7 @@ export async function rosterRows(
       : await read(path, signal);
     if (response.error === "limit")
       return failure(
-        "ロスターの取得上限です。時間をおいてチーム名を再選択してください。",
+        "ロスターの取得上限です。後でチーム名を再選択",
         response.retryAfter,
       );
     if (!response.ok) throw Error("roster");
@@ -136,9 +136,7 @@ export async function rosterRows(
       .sort((a, b) => rosterNames.compare(a.name, b.name) || a.id - b.id);
     return { added: extra, roster: response.data };
   } catch {
-    return failure(
-      "ロスターを取得できませんでした。少し待ってチーム名を再選択してください。",
-    );
+    return failure("ロスター取得に失敗。少し待ってチーム名を再選択");
   }
 }
 
