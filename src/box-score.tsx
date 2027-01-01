@@ -94,7 +94,8 @@ function PlayerTable({
   }, []);
   const selected = rows.find((p) => p.id && String(p.id) === profile);
   function open(id: number) {
-    history.pushState({ profile: String(id) }, "");
+    if (history.state?.profile !== String(id))
+      history.pushState({ profile: String(id) }, "");
     setProfile(String(id));
   }
   return (
@@ -191,7 +192,7 @@ function PlayerTable({
           id={selected.id}
           name={selected.name.trim()}
           date={date}
-          game={game.id}
+          game={game}
           team={side}
           roster={!("dnp" in selected)}
         />
@@ -210,12 +211,7 @@ export function BoxScore({ game, date, recover, retry }: Props) {
     const { signal } = controller;
     let checking = checkContracts(game, signal);
     async function load() {
-      const result = await read(
-        `games/${game.id}/players`,
-        signal,
-        undefined,
-        game,
-      );
+      const result = await read(`games/${game.id}/players`, signal, { game });
       if (signal.aborted) return;
       if (!result.ok) {
         if (recover && result.error === "game") recoverGame();

@@ -27,14 +27,22 @@ type Included = Partial<
 export async function read(
   path: string,
   signal: AbortSignal,
-  nameHash?: string,
-  game?: Game,
+  {
+    nameHash,
+    game,
+    recheck,
+  }: {
+    nameHash?: string;
+    game?: Game;
+    recheck?: boolean;
+  } = {},
 ) {
   const start = Date.now();
   const hit = details.get(path);
-  if (hit && hit.expires > start)
+  // 照合の復旧時はタブ内の値だけを飛ばし、Worker のキャッシュは再利用する。
+  if (!recheck && hit && hit.expires > start)
     return { ok: true, data: hit.data, error: undefined };
-  if (hit) details.delete(path);
+  if (hit && hit.expires <= start) details.delete(path);
   let endpoint = path;
   if (game) {
     const needed = sides.filter(
@@ -73,7 +81,7 @@ export async function read(
   const seconds = Number(response.headers.get("X-Reuse-Seconds"));
   if (response.ok && !signal.aborted && seconds > 0)
     details.set(path, { expires: start + seconds * 1000, data });
-  return { ok: response.ok, data, error, rosters };
+  return { ok: response.ok, status: response.status, data, error, rosters };
 }
 const rosterNames = new Intl.Collator("en", { sensitivity: "base" });
 type ContractLabels = { ids: number[]; updated: number; expires: number };

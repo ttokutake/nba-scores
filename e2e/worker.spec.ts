@@ -306,6 +306,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
   let releaseAvailable = false;
   let releaseGate: Promise<void> | undefined;
   let rosterChanged = false;
+  let transientRoster = false;
   let legacyTab = false;
   let missingAway = false;
   const outboundService = async (req: Request) => {
@@ -427,6 +428,8 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         headers: { "Retry-After": "3600" },
       });
     const data = fixture(path, rosterChanged);
+    if (transientRoster && path === "teams/31/roster")
+      return Reply.json(data, { headers: { "Cache-Control": "no-store" } });
     if (path === "players/3?stage=all" && data) {
       const totals = { pts: 11, ast: 0, reb: 3, stl: 0, blk: 1 };
       (data.data as { seasons: unknown[] }).seasons.push({
@@ -1688,7 +1691,90 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       expect(calls).toEqual([`${upstream}players/${id}?stage=all`]);
     }
     await page.clock.setFixedTime(now);
-    // 更新前から開いているタブはハッシュを送らないため、手動で再確認できるようにする。
+    // 名簿が保存禁止でも、試合記録の照合は再起動後も利用できる。
+    transientRoster = true;
+    await empty.setOptions(options(true));
+    await page.reload();
+    await expect(roster).toBeVisible();
+    await empty.setOptions(options(true));
+    calls.length = 0;
+    await page.locator('[data-player="1"]').tap();
+    await expect(modal).toContainText("シーズン成績");
+    await expect(modal.locator(".portrait img")).toBeVisible();
+    await expect(modal.locator(".portrait small")).toHaveCount(0);
+    expect(calls).toEqual([`${upstream}players/1?stage=all`]);
+    await page.goBack();
+    await expect(modal).toHaveCount(0);
+    transientRoster = false;
+
+    // 同じ選手を連続で開いても履歴は1件。照合が続けて失敗しても再帰しない。
+    await page.reload();
+    await expect(roster).toBeVisible();
+    const firstPlayer = page.locator('[data-player="1"]');
+    const denyPlayer = "**/api/players/1";
+    await page.route(
+      denyPlayer,
+      (route) => route.fulfill({ status: 404, json: { error: "player" } }),
+      { times: 2 },
+    );
+    calls.length = requests.length = profileRequests.length = 0;
+    await firstPlayer.evaluate((el: HTMLButtonElement) => {
+      el.click();
+      el.click();
+    });
+    await expect(modal).toContainText("選手を確認できません");
+    expect(requests).toEqual(["/api/games/2/players"]);
+    expect(profileRequests).toEqual(["/api/players/1", "/api/players/1"]);
+    expect(calls).toEqual([]);
+    await page.goBack();
+    await expect(modal).toHaveCount(0);
+
+    // 照合中に閉じたら、遅れて返った掲載元からプロフィールを再取得しない。
+    await page.route(
+      denyPlayer,
+      (route) => route.fulfill({ status: 404, json: { error: "player" } }),
+      { times: 1 },
+    );
+    let resume!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    await page.route(
+      "**/api/games/2/players",
+      async (route) => {
+        await gate;
+        await route.fulfill({
+          json: { data: { home: [{ id: 1, name: "Sample Player" }] } },
+        });
+      },
+      { times: 1 },
+    );
+    const pending = page.waitForRequest("**/api/games/2/players");
+    await firstPlayer.tap();
+    await pending;
+    await modal.getByRole("button", { name: "閉じる" }).tap();
+    await expect(modal).toHaveCount(0);
+    resume();
+
+    // 429 で自動復旧せず、待機中の再試行も抑える。
+    await page.route(
+      denyPlayer,
+      (route) =>
+        route.fulfill({
+          status: 429,
+          headers: { "Retry-After": "60" },
+        }),
+      { times: 1 },
+    );
+    await firstPlayer.tap();
+    await expect(modal.getByRole("button", { name: "再試行" })).toBeDisabled();
+    expect(profileRequests).toHaveLength(4);
+    expect(requests).toHaveLength(2);
+    expect(calls).toEqual([]);
+    await page.goBack();
+    await expect(modal).toHaveCount(0);
+
+    // ハッシュのない旧タブで再起動後の照合切れを再現する。自動復旧は一度だけ。
     legacyTab = true;
     await page.reload();
     await expect(roster).toBeVisible();
@@ -1724,10 +1810,6 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       const denied = await response;
       expect(denied.status()).toBe(404);
       expect(await denied.json()).toEqual({ error: "player" });
-      expect(calls).toEqual([]);
-      const retry = modal.getByRole("button", { name: "再確認して開く" });
-      await expect(retry).toBeVisible();
-      await retry.tap();
       await expect(modal).toContainText(expected);
       const paths = [datePath(0), source];
       if (!rosterChanged) paths.push(`players/${id}?stage=all`);
