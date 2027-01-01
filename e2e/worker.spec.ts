@@ -1127,7 +1127,9 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
 
     await page.locator('[data-side="away"]').tap();
 
-    await expect(page.locator(".roster-notice")).toContainText("再選択");
+    await expect(page.locator(".roster-notice")).toContainText(
+      /失敗.*待って.*チーム名を再選択/,
+    );
     await expect(page.locator("#stats")).toContainText("Sample B");
     await page.locator('[data-side="home"]').tap();
     await expect(roster).toBeVisible();
@@ -1226,6 +1228,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       ).toBe(true);
       const note = page.locator("#stats + .contracts:last-child");
       await expect(note).toContainText("試合当時とは限りません");
+      await expect(note).toContainText(`${japan(now).slice(0, 10)} 更新`);
       await expect(note.getByRole("link")).toHaveText([
         "SportsDataverse",
         "CC BY 4.0",
@@ -1843,7 +1846,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     const notice = page.locator(".roster-notice");
     const homeTab = page.locator('[data-side="home"]');
     const awayTab = page.locator('[data-side="away"]');
-    await expect(notice).toContainText("上限");
+    await expect(notice).toContainText(/上限.*後で.*チーム名を再選択/);
     await expect(page.locator('[data-player="1"]')).toBeVisible();
     await awayTab.tap();
     await expect(notice).toHaveCount(0);

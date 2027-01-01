@@ -178,7 +178,7 @@ function PlayerTable({
         <small className="contracts">
           2W は現在の2-way契約（試合当時とは限りません）
           <br />
-          CSV {japan(new Date(contracts.updated)).slice(0, 10)} 更新 ·{" "}
+          {japan(new Date(contracts.updated)).slice(0, 10)} 更新 ·{" "}
           <a href="https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/nba_stats_rosters">
             SportsDataverse
           </a>{" "}
