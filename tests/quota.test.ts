@@ -65,13 +65,61 @@ test("SportAPI HTTP-date pauses persist through a UTC month change and restart",
 });
 
 test("a corrupt counter must not authorize a call or replace the stored budget", async () => {
-  const f = setup({ date: "2026-12-31", day: 5, month: Number.NaN, until: 0 });
+  const f = setup({
+    date: "2026-12-31",
+    day: 5,
+    month: Number.NaN,
+    until: 0,
+    extra: 0,
+    rosters: 0,
+  });
   assert.equal((await read(f.restart())).status, 502);
   assert.deepEqual(f.counts(), [0, 0]);
 });
 
+test("当日の追加枠や名簿枠が欠けていれば新規予約しない", async () => {
+  for (const key of ["extra", "rosters"]) {
+    const record = {
+      date: "2026-12-31",
+      day: 80,
+      month: 100,
+      until: 0,
+      extra: 80,
+      rosters: 30,
+    };
+    Reflect.deleteProperty(record, key);
+    const f = setup(record);
+    assert.equal((await read(f.restart())).status, 502);
+    assert.deepEqual(f.counts(), [0, 0]);
+  }
+});
+
+test("前日の追加枠が欠けても月の使用量と待機期限を引き継ぐ", async () => {
+  const f = setup({
+    date: "2026-12-30",
+    day: 80,
+    month: 5000,
+    until: now + 30000,
+  } as Budget);
+  assert.equal((await read(f.restart())).headers.get("Retry-After"), "30");
+  assert.deepEqual(f.counts(), [0, 0]);
+  vi.setSystemTime(now + 30000);
+  await read(f.restart());
+  assert.equal(f.saved()?.month, 5001);
+  assert.equal(f.saved()?.day, 1);
+  assert.equal(f.saved()?.extra, 0);
+  assert.equal(f.saved()?.rosters, 0);
+});
+
 test("a failed reservation blocks the request without poisoning the queue", async () => {
-  const f = setup({ date: "2026-12-31", day: 5, month: 10, until: 0 });
+  const f = setup({
+    date: "2026-12-31",
+    day: 5,
+    month: 10,
+    until: 0,
+    extra: 0,
+    rosters: 0,
+  });
   const api = f.restart();
   f.setOffline(true);
   assert.equal((await read(api)).status, 502);

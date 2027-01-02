@@ -4,6 +4,7 @@ import { games, players, profile, standings } from "../server/adapter.ts";
 import { Gateway } from "../server/api.ts";
 import type { Budget } from "../server/quota.ts";
 import worker, { Scores } from "../server/worker.ts";
+import { nameDigest } from "../src/identity.ts";
 import { codes, japan, shift } from "../src/model.ts";
 
 function memoryGateway(upstream: typeof fetch) {
@@ -262,6 +263,8 @@ test("errors consume quota, including concurrent reservations", async () => {
   ]) {
     let stored = {
       ...limits,
+      extra: 0,
+      rosters: 0,
       until: 0,
       date: new Date().toISOString().slice(0, 10),
     };
@@ -394,7 +397,14 @@ test("JST window, shared extra budget across restarts, and UTC reset", async () 
 
 test("monthly pacing reserves later days, including UTC month rollover", async () => {
   vi.setSystemTime(new Date("2026-12-01T23:59:59Z"));
-  let stored = { date: "2026-12-01", day: 219, month: 219, until: 0 };
+  let stored = {
+    date: "2026-12-01",
+    day: 219,
+    month: 219,
+    until: 0,
+    extra: 0,
+    rosters: 0,
+  };
   const gateway = new Gateway(
     {
       get: async () => stored,
@@ -781,7 +791,7 @@ test("profiles require an NBA record, share pending work, honor expiry and never
         success: true,
         data: {
           id,
-          name: "Sample",
+          name: id === 43 ? "Another" : "Sample",
           jersey: 0,
           birth_date: "2000-12-27",
           birth_place: " Portland ",
@@ -816,8 +826,14 @@ test("profiles require an NBA record, share pending work, honor expiry and never
       },
     );
   });
-  const get = (id: string) =>
-    gateway.handle(request(`/api/players/${id}`), "key");
+  const get = async (id: string) => {
+    const req = request(`/api/players/${id}`);
+    req.headers.set(
+      "X-Player-Name-Hash",
+      await nameDigest(id === "43" ? "Another" : "Sample"),
+    );
+    return gateway.handle(req, "key");
+  };
   assert.equal((await get("42")).status, 404);
   await gateway.handle(request(), "key");
   assert.equal((await get("42")).status, 404);
@@ -825,7 +841,13 @@ test("profiles require an NBA record, share pending work, honor expiry and never
   for (const id of ["0", "042", "42/", "42?x=1", "43", "9999999999"])
     assert.equal((await get(id)).status, 404);
   assert.equal(calls, 0);
+  const unsigned = () => gateway.handle(request("/api/players/42"), "key");
+  const denied = await unsigned();
+  assert.equal(denied.status, 404);
+  assert.deepEqual(await denied.json(), { error: "changed" });
+  assert.equal(calls, 0);
   const [first, second] = await Promise.all([get("42"), get("42")]);
+  assert.equal((await unsigned()).status, 404);
   assert.equal(calls, 1);
   assert.equal(first.headers.get("X-Reuse-Seconds"), "30");
   assert.equal(second.status, 200);
@@ -853,8 +875,11 @@ test("profiles require an NBA record, share pending work, honor expiry and never
   await get("42");
   assert.equal(calls, 2);
   await gateway.handle(request("/api/games/1/roster/home"), "key");
-  for (let i = 0; i < 2; i++)
-    assert.equal((await get("43")).headers.has("X-Reuse-Seconds"), false);
+  for (let i = 0; i < 2; i++) {
+    const response = await get("43");
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.has("X-Reuse-Seconds"), false);
+  }
   assert.equal(calls, 4);
   vi.setSystemTime(Date.now() + 86400000);
   assert.equal((await get("43")).status, 404);
@@ -862,7 +887,6 @@ test("profiles require an NBA record, share pending work, honor expiry and never
 });
 
 test("a verified player survives an idle restart, with gates and quota intact", async () => {
-  const { nameDigest } = await import("../src/identity.ts");
   const records = new Map<string, unknown>([["unrelated", "untouched"]]);
   let calls = 0,
     reads = 0,
@@ -975,7 +999,6 @@ test("a verified player survives an idle restart, with gates and quota intact", 
 });
 
 test("成績を再取得しても、キャッシュ済みの名簿で確認した同一選手の期限は短縮しない", async () => {
-  const { nameDigest } = await import("../src/identity.ts");
   const start = Date.now();
   const calls: string[] = [];
   const gateway = memoryGateway(async (url) => {
@@ -1026,7 +1049,6 @@ test("成績を再取得しても、キャッシュ済みの名簿で確認し�
 
 test("保存禁止の照合は既存の保存期限を消去も延長もしない", async () => {
   const { PlayerAccess } = await import("../server/eligibility.ts");
-  const { nameDigest } = await import("../src/identity.ts");
   const hash = await nameDigest("Test");
   const rows = [{ id: 1, name: "Test" }];
   let saved: [string, number][] = [];
@@ -1043,7 +1065,7 @@ test("保存禁止の照合は既存の保存期限を消去も延長もしな�
   const live = restart();
   await live.record(rows, 10000);
   vi.setSystemTime(start + 10000);
-  assert.equal(await live.allows(1, null), false);
+  assert.equal(await live.allows(1, ""), false);
   assert.equal(await live.allows(1, hash), true);
   await live.record([...rows, { id: 2, name: "Test" }], 0);
   assert.deepEqual(saved, original);
@@ -1062,7 +1084,6 @@ test("保存禁止の照合は既存の保存期限を消去も延長もしな�
 
 test("eligibility caps at 1200 and respects shorter retention and storage failures", async () => {
   const { PlayerAccess } = await import("../server/eligibility.ts");
-  const { nameDigest } = await import("../src/identity.ts");
   const hash = await nameDigest("Test");
   let saved: [string, number][] = [];
   const create = () =>
@@ -1111,8 +1132,8 @@ function detailFixture(
     day: 0,
     month: 0,
     until: 0,
-    extra: options.extra,
-    rosters: options.rosters,
+    extra: options.extra ?? 0,
+    rosters: options.rosters ?? 0,
   };
   const calls: string[] = [];
   let active = 0,

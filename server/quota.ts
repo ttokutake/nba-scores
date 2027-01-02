@@ -3,8 +3,8 @@ export type Budget = {
   day: number;
   month: number;
   until: number;
-  extra?: number;
-  rosters?: number;
+  extra: number;
+  rosters: number;
 };
 const dailyLimit = 950,
   monthlyLimit = 6800,
@@ -21,10 +21,12 @@ type Change = Reservation | { pauseUntil: number };
 type Decision = { retry: number; save?: Budget };
 
 // 破損した記録を未使用の状態に戻さない。
-function validate(value: Budget) {
+function validate(value: Budget, date: string) {
   const counts = [value?.day, value?.month, value?.until];
-  if (value?.extra !== undefined) counts.push(value.extra);
-  if (value?.rosters !== undefined) counts.push(value.rosters);
+  if (value?.date === date || value?.extra !== undefined)
+    counts.push(value.extra);
+  if (value?.date === date || value?.rosters !== undefined)
+    counts.push(value.rosters);
   if (
     typeof value?.date !== "string" ||
     !/^\d{4}-\d{2}-\d{2}$/.test(value.date) ||
@@ -52,12 +54,12 @@ function decide(
 ): Decision {
   const clock = new Date(now);
   const date = clock.toISOString().slice(0, 10);
-  if (old !== undefined) validate(old);
+  if (old !== undefined) validate(old, date);
   const budget = {
     date,
     day: old?.date === date ? old.day : 0,
-    rosters: old?.date === date ? (old.rosters ?? 0) : 0,
-    extra: old?.date === date ? (old.extra ?? 0) : 0,
+    rosters: old?.date === date ? old.rosters : 0,
+    extra: old?.date === date ? old.extra : 0,
     month: old?.date.slice(0, 7) === date.slice(0, 7) ? old.month : 0,
     until: old?.until ?? 0,
   };

@@ -161,8 +161,8 @@ test("a homonym on the source team removes only the ambiguous match", async () =
   );
 });
 
-test("legacy failure reservations recover and fresh snapshots still survive restarts", async () => {
-  const { start, config } = mock({ next: now + 23 * hour });
+test("更新をまとめ、再起動しても有効な索引を再利用する", async () => {
+  const { start, config } = mock();
   const source = start();
   await Promise.all([source.refresh(), source.refresh()]);
   assert.equal(config.calls, 1);
@@ -223,12 +223,22 @@ test("honor rate limit and final CSV cache policy, back off after consecutive fa
   assert.equal(config.calls, 3);
 });
 
-test("recover from the old REST 403, limit redirects to the public asset host", async () => {
-  const { config, start } = mock({ next: now + hour, issue: "release-403" });
-  const current = start();
-  await current.refresh();
-  assert.equal(current.status(), "ready");
-  assert.equal(config.calls, 1);
+test("保存済みの予約期限まで再取得せず、期限後に一度だけ照会する", async () => {
+  for (const issue of [undefined, "release-403", "csv-403", "interrupted"]) {
+    vi.setSystemTime(now);
+    const { config, start } = mock({ next: now + hour, issue });
+    const current = start();
+    await current.refresh();
+    assert.equal(current.status(), issue ?? "unavailable");
+    assert.equal(config.calls, 0);
+    vi.setSystemTime(now + hour);
+    await Promise.all([current.refresh(), current.refresh()]);
+    assert.equal(current.status(), "ready");
+    assert.equal(config.calls, 1);
+  }
+});
+
+test("公開資材以外のホストへのリダイレクトを拒否する", async () => {
   let calls = 0;
   const blocked = new TwoWay(
     { get: async () => undefined, put: async () => {} },

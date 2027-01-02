@@ -307,7 +307,6 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
   let releaseGate: Promise<void> | undefined;
   let rosterChanged = false;
   let transientRoster = false;
-  let legacyTab = false;
   let missingAway = false;
   const outboundService = async (req: Request) => {
     if (!req.url.startsWith(upstream)) {
@@ -479,7 +478,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       ],
     });
   const mf = new Miniflare(options(true));
-  const empty = new Miniflare(options(false));
+  let empty = new Miniflare(options(false));
   let current = empty;
   try {
     const assets = [
@@ -591,7 +590,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       if (url.origin !== origin) return route.abort();
       const hash = route.request().headers()["x-player-name-hash"];
       const r = await current.dispatchFetch(url.href, {
-        headers: hash && !legacyTab ? { "X-Player-Name-Hash": hash } : {},
+        headers: hash ? { "X-Player-Name-Hash": hash } : {},
       });
       if (url.pathname.startsWith("/api/"))
         expect(r.headers.get("cache-control")).toBe("private, no-store");
@@ -1795,8 +1794,12 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
     await page.goBack();
     await expect(modal).toHaveCount(0);
 
-    // ハッシュのない旧タブで再起動後の照合切れを再現する。自動復旧は一度だけ。
-    legacyTab = true;
+    // 照合済みの ID でも、氏名ハッシュなしではキャッシュも上流も利用しない。
+    const unsigned = await current.dispatchFetch(`${origin}/api/players/1`);
+    expect(unsigned.status).toBe(404);
+    expect(await unsigned.json()).toEqual({ error: "changed" });
+    expect(calls).toEqual([]);
+
     await page.reload();
     await expect(roster).toBeVisible();
     for (const [team, id, source, expected] of [
@@ -1822,7 +1825,10 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       expect(before[0]).toBeGreaterThan(0);
       expect(before[1]).toBeGreaterThan(0);
       rosterChanged = id === 103;
-      await empty.setOptions(options(true));
+      // 照合情報のない別のテスト用 DO で、現行画面が一度だけ自動復旧することを確認する。
+      await empty.dispose();
+      empty = new Miniflare(options(true));
+      current = empty;
       calls.length = 0;
       const response = page.waitForResponse((r) =>
         r.url().endsWith(`/players/${id}`),
