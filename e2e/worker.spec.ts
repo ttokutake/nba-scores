@@ -678,7 +678,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(main).not.toContainText(/\d+試合|左がホーム|取得/);
       await expect(removed).toHaveCount(0);
       await fits();
-      const checkLogos = async () => {
+      const checkLogos = async (inset: number) => {
         const clubs = main.locator(".match .team");
         await expect(clubs).toHaveText([
           /トレイルブレイザーズ/,
@@ -717,19 +717,20 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
             ),
           ).toBe(true);
         }
+        const insets = await logos.evaluateAll((imgs) =>
+          imgs.map((img, i) => {
+            const card = img.closest(".game, .detail")?.getBoundingClientRect();
+            const rect = img.getBoundingClientRect();
+            return (
+              card &&
+              (i === 0 ? rect.left - card.left : card.right - rect.right)
+            );
+          }),
+        );
+        expect(insets).toEqual(width === 390 ? [inset] : [inset, inset]);
         await fits();
       };
-      await checkLogos();
-      const insets = await main.locator(".game .logo").evaluateAll((imgs) =>
-        imgs.map((img, i) => {
-          const card = img.closest(".game")?.getBoundingClientRect();
-          const rect = img.getBoundingClientRect();
-          return (
-            card && (i === 0 ? rect.left - card.left : card.right - rect.right)
-          );
-        }),
-      );
-      expect(insets).toEqual(width === 390 ? [10] : [10, 10]);
+      await checkLogos(13);
       const scheduleSize = await main
         .locator(".logo")
         .first()
@@ -752,7 +753,7 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
           .first()
           .evaluate((img) => img.getBoundingClientRect().width),
       ).toBeGreaterThan(scheduleSize);
-      await checkLogos();
+      await checkLogos(9);
       await expect(main).not.toContainText(/試合詳細|一覧へ|日本時間|選手成績/);
       await expect(main).toContainText("12:00 開始");
       const periods = main.getByRole("table", { name: "クォーター別得点" });
@@ -1057,6 +1058,10 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       await expect(currentTab).toHaveText("順位表");
       const rankLogos = main.locator(".rank-team img");
       await expect(rankLogos).toHaveCount(15);
+      await expect(main.locator(".rank-team").first()).toHaveCSS(
+        "column-gap",
+        "6px",
+      );
       await expect(rankLogos.first()).toHaveCSS(
         "visibility",
         width === 390 ? "hidden" : "visible",
