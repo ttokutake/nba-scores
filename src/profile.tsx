@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { details, read } from "./api.ts";
 import { addHistory, type SeasonLine } from "./career.ts";
-import { Notice, TeamName } from "./common.tsx";
+import { Loading, Notice, TeamName } from "./common.tsx";
 import { portrait, wikiPlayer } from "./commons.ts";
 import { draftPick } from "./draft.ts";
 import { nameDigest } from "./identity.ts";
@@ -258,7 +258,13 @@ function ProfileContent({ profile: p }: { profile: Profile }) {
                 <circle cx="32" cy="21" r="12" />
                 <path d="M8 56a24 19 0 0 1 48 0Z" />
               </svg>
-              <small>{status}</small>
+              <small>
+                {status === "読み込み中…" ? (
+                  <Loading label="選手写真を読み込み中…" />
+                ) : (
+                  status
+                )}
+              </small>
             </>
           )}
           {photo && (
