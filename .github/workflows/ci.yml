@@ -60,7 +60,7 @@ jobs:
             github.actor == github.repository_owner && github.triggering_actor == github.repository_owner))
         env:
           BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node scripts/check-quota-model.mjs changed
+        run: node scripts/check-quota-model.ts changed
       - name: Restore the model checker archive
         if: steps.model.outputs.required == 'true'
         id: checker
@@ -73,7 +73,7 @@ jobs:
         timeout-minutes: 5
         env:
           QUINT_HOME: ${{ runner.temp }}/quint
-        run: node scripts/check-quota-model.mjs verify
+        run: node scripts/check-quota-model.ts verify
       - name: Cache the verified archive on protected main only
         if: github.event_name == 'push' && steps.model.outputs.required == 'true' && steps.checker.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
@@ -110,7 +110,7 @@ jobs:
         run: pnpm test:e2e
       - name: Require the exact Worker exercised by workerd
         id: verified
-        run: node scripts/worker-manifest.mjs tested
+        run: node scripts/worker-manifest.ts tested
       - name: Save only the verified Worker and config for this main run
         if: >-
           github.event_name == 'push' && github.ref == 'refs/heads/main' &&
@@ -159,8 +159,8 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
-            /infra/check-main.mjs
-            /scripts/worker-manifest.mjs
+            /infra/check-main.ts
+            /scripts/worker-manifest.ts
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "26"
@@ -168,7 +168,7 @@ jobs:
       - name: Require successful CodeQL for this commit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node infra/check-main.mjs codeql
+        run: node infra/check-main.ts codeql
       - name: Prepare Wrangler without deployment credentials
         run: npm install --prefix "$RUNNER_TEMP/cli" --ignore-scripts --min-release-age=3 --no-audit --no-fund "wrangler@$WRANGLER_VERSION"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -178,11 +178,11 @@ jobs:
       - name: Match the verified files and public Worker configuration
         env:
           EXPECTED: ${{ needs.e2e.outputs.manifest }}
-        run: node scripts/worker-manifest.mjs release
+        run: node scripts/worker-manifest.ts release
       - name: Reject reruns, overlapping Workers Builds and superseded commits
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node infra/check-main.mjs current
+        run: node infra/check-main.ts current
       - name: Deploy the verified Worker
         working-directory: ${{ runner.temp }}/release
         env:

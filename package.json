@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "node --use-env-proxy --use-system-ca node_modules/vite/bin/vite.js --port 3000 --strictPort",
     "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
-    "build": "vite build && node scripts/package-worker.mjs",
+    "build": "vite build && node scripts/package-worker.ts",
     "lint": "biome ci .",
     "typecheck": "tsc",
     "check:files": "unused-check --files",
@@ -17,7 +17,7 @@
     "test": "pnpm test:model && vitest run tests infra",
     "test:model": "quint run tests/spec/quota.qnt --backend typescript --seed 42 --max-samples 500 --max-steps 12 --verbosity 1 --invariants limits conservation cooldown",
     "test:e2e": "playwright test",
-    "dry-run": "node scripts/release.mjs"
+    "dry-run": "node scripts/release.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

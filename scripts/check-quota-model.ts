@@ -21,14 +21,14 @@ const inputs = [
   "src/model.ts",
   "wrangler.jsonc",
   ".github/workflows/ci.yml",
-  "scripts/check-quota-model.mjs",
+  "scripts/check-quota-model.ts",
   "package.json",
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
   ".node-version",
 ];
 
-function required(before) {
+function required(before = "") {
   if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(before)) return true;
   try {
     execFileSync("git", ["cat-file", "-e", `${before}^{commit}`], {
@@ -44,8 +44,8 @@ function required(before) {
 
 async function verify() {
   const {
-    APALACHE: version,
-    APALACHE_SHA256: expected,
+    APALACHE: version = "",
+    APALACHE_SHA256: expected = "",
     JAVA_HOME_21_X64: java,
     RUNNER_TEMP: temp,
     QUINT_HOME: home,
@@ -120,8 +120,10 @@ async function verify() {
 
 const step = process.argv[2];
 if (step === "changed") {
-  if (required(process.env.BEFORE))
-    appendFileSync(process.env.GITHUB_OUTPUT, "required=true\n");
-  else console.log("利用枠モデルと関連ファイルに変更はありません");
+  if (required(process.env.BEFORE)) {
+    const output = process.env.GITHUB_OUTPUT;
+    if (!output) throw Error("GITHUB_OUTPUT が未設定です");
+    appendFileSync(output, "required=true\n");
+  } else console.log("利用枠モデルと関連ファイルに変更はありません");
 } else if (step === "verify") await verify();
 else throw Error("不明な利用枠検査です");

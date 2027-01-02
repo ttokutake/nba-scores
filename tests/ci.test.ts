@@ -11,12 +11,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test } from "vitest";
-import { checkRelease, checkTested } from "../scripts/worker-manifest.mjs";
+import { expect, type TestContext, test } from "vitest";
+import { checkRelease, checkTested } from "../scripts/worker-manifest.ts";
 
 const sha = "a".repeat(64);
 
-function scratch({ onTestFinished }) {
+function scratch({ onTestFinished }: TestContext) {
   const path = mkdtempSync(join(tmpdir(), "nba-ci-"));
   onTestFinished(() => rmSync(path, { recursive: true, force: true }));
   return path;
@@ -31,7 +31,7 @@ test("workerd と配信入力のハッシュ、ファイル一覧、公開条件
     ...JSON.parse(readFileSync("wrangler.jsonc", "utf8")),
     main: "index.js",
   };
-  const hash = (s) => createHash("sha256").update(s).digest("hex");
+  const hash = (s: string) => createHash("sha256").update(s).digest("hex");
   const index = join(dir, "index.js");
   writeFileSync(index, "test");
   const setup = (changes = {}) => {
@@ -81,8 +81,8 @@ test("workerd と配信入力のハッシュ、ファイル一覧、公開条件
 test("差分不明なら網羅検査を選び、不正なキャッシュは展開しない", (context) => {
   const dir = scratch(context);
   const output = join(dir, "output");
-  const runModel = (step) =>
-    execFileSync(process.execPath, ["scripts/check-quota-model.mjs", step], {
+  const runModel = (step: "changed" | "verify") =>
+    execFileSync(process.execPath, ["scripts/check-quota-model.ts", step], {
       env: {
         PATH: process.env.PATH,
         BEFORE: "unknown",

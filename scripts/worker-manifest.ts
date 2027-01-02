@@ -4,9 +4,10 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 const files = ["index.js", "wrangler.jsonc"];
-const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const hash = (bytes: string | Buffer) =>
+  createHash("sha256").update(bytes).digest("hex");
 
-export function workerManifest(dir) {
+export function workerManifest(dir: string) {
   return files
     .map((file) => {
       const path = join(dir, file);
@@ -17,7 +18,7 @@ export function workerManifest(dir) {
     .join("");
 }
 
-export function checkTested(bundle, output) {
+export function checkTested(bundle: string, output: string) {
   const manifest = workerManifest(join(bundle, "release"));
   if (
     manifest !== readFileSync(join(bundle, "manifest"), "utf8") ||
@@ -28,13 +29,16 @@ export function checkTested(bundle, output) {
   appendFileSync(output, `manifest=${hash(manifest)}\n`);
 }
 
-export function checkRelease(dir, expected) {
+export function checkRelease(dir: string, expected: string) {
   if (!isDeepStrictEqual(readdirSync(dir).sort(), files))
     throw Error("配信ファイルの一覧が一致しません");
   const manifest = workerManifest(dir);
   if (hash(manifest) !== expected)
     throw Error("検証済みのハッシュと一致しません");
-  let config;
+  let config: Record<string, unknown> & {
+    secrets?: { required?: unknown };
+    observability?: { enabled?: unknown };
+  };
   try {
     config = JSON.parse(readFileSync(join(dir, "wrangler.jsonc"), "utf8"));
   } catch {
@@ -58,11 +62,9 @@ export function checkRelease(dir, expected) {
 
 if (import.meta.main) {
   const step = process.argv[2];
-  if (step === "tested") checkTested("bundle", process.env.GITHUB_OUTPUT);
-  else if (step === "release")
-    checkRelease(
-      join(process.env.RUNNER_TEMP, "release"),
-      process.env.EXPECTED,
-    );
-  else throw Error("不明な成果物検査です");
+  const { GITHUB_OUTPUT, RUNNER_TEMP, EXPECTED } = process.env;
+  if (step === "tested" && GITHUB_OUTPUT) checkTested("bundle", GITHUB_OUTPUT);
+  else if (step === "release" && RUNNER_TEMP && EXPECTED)
+    checkRelease(join(RUNNER_TEMP, "release"), EXPECTED);
+  else throw Error("成果物の検査設定が不正です");
 }
