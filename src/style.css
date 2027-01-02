@@ -230,10 +230,10 @@ p {
 }
 .match {
   display: grid;
-  grid-template-columns: 1fr minmax(92px, 30%) 1fr;
+  grid-template-columns: 1fr minmax(86px, 30%) 1fr;
   align-items: center;
   text-align: center;
-  padding: 15px 5px;
+  padding: 15px 8px;
 }
 .game {
   margin-bottom: 10px;
@@ -388,8 +388,11 @@ tbody tr:nth-child(even) > :is(td, th) {
 .rank-team {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 6px;
   text-wrap: balance;
+}
+.rank-team .logo {
+  margin-left: -3px;
 }
 @media (max-width: 350px) {
   .rank-team > span {
