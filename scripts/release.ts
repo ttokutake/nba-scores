@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { workerManifest } from "./worker-manifest.mjs";
+import { workerManifest } from "./worker-manifest.ts";
 
-const run = (args) =>
+const run = (args: string[]) =>
   execFileSync(
     "wrangler",
     ["deploy", ...args, "--dry-run", "--config", "wrangler.jsonc"],

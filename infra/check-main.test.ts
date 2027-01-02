@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { checkPublish } from "./check-main.mjs";
+import { checkPublish } from "./check-main.ts";
 
 const sha = "a".repeat(64);
 const env = {
@@ -34,7 +34,10 @@ const jobs = ["Analyze (actions)", "Analyze (javascript-typescript)"].map(
     conclusion: "success",
   }),
 );
-const runs = (...rows) => ({ total_count: rows.length, workflow_runs: rows });
+const runs = (...rows: Record<string, unknown>[]) => ({
+  total_count: rows.length,
+  workflow_runs: rows,
+});
 
 test("両方の Git 形式で同じ main の CodeQL 完了と配信直前の状態を照合する", async () => {
   for (const id of [sha.slice(0, 40), sha]) {

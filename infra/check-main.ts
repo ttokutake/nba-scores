@@ -4,7 +4,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 const repo = "ttokutake/nba-scores";
 const main = "refs/heads/main";
 
-function api(path) {
+type GitHubResult = Record<string, unknown>;
+
+function api(path: string): GitHubResult {
   try {
     const json = execFileSync("gh", ["api", `repos/${repo}/${path}`], {
       encoding: "utf8",
@@ -17,14 +19,17 @@ function api(path) {
   }
 }
 
-function completeList(response, key) {
+function completeList(
+  response: GitHubResult,
+  key: "workflow_runs" | "jobs",
+): GitHubResult[] {
   const rows = response[key];
   if (!Array.isArray(rows) || response.total_count !== rows.length)
     throw Error("GitHub の検査結果が不完全です");
   return rows;
 }
 
-function codeqlReady(sha, get) {
+function codeqlReady(sha: string, get: typeof api) {
   const runs = completeList(
     get(`actions/runs?branch=main&event=dynamic&head_sha=${sha}&per_page=100`),
     "workflow_runs",
@@ -37,6 +42,7 @@ function codeqlReady(sha, get) {
   const [run] = runs;
   if (
     runs.length !== 1 ||
+    typeof run.id !== "number" ||
     !Number.isSafeInteger(run.id) ||
     run.id <= 0 ||
     run.head_sha !== sha ||
@@ -68,8 +74,13 @@ function codeqlReady(sha, get) {
   return true;
 }
 
-export async function checkPublish(step, env, get = api, wait = sleep) {
-  const sha = env.GITHUB_SHA;
+export async function checkPublish(
+  step: string,
+  env: NodeJS.ProcessEnv,
+  get = api,
+  wait: (ms: number) => Promise<void> = sleep,
+) {
+  const sha = env.GITHUB_SHA ?? "";
   if (
     env.GITHUB_REPOSITORY !== repo ||
     env.GITHUB_REPOSITORY_ID !== "1511360764" ||
