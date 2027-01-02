@@ -225,13 +225,7 @@ export class TwoWay {
   private async update() {
     const now = Date.now();
     const old = await this.store.get(storageKey);
-    // 旧形式の予約にスナップショットもエラー情報もないと、失敗を 24 時間見落とすおそれがある。
-    if (
-      old &&
-      old.next > now &&
-      (old.snapshot || old.issue) &&
-      old.issue !== "release-403"
-    ) {
+    if (old && old.next > now) {
       this.entry = old;
       return;
     }

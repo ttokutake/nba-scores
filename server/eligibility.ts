@@ -8,7 +8,7 @@ export type AccessStore = {
   get(key: typeof storageKey): Promise<Grant[] | undefined>;
   put(key: typeof storageKey, rows: Grant[]): Promise<void>;
 };
-type Entry = { id?: number; localUntil: number; storedUntil: number };
+type Entry = { until: number; storedUntil: number };
 
 // NBA の記録だけを登録できる許可リストで、Bearer トークンとしては使えない。
 // ある選手のダイジェストで別の選手 ID の照会は許可しない。
@@ -31,7 +31,7 @@ export class PlayerAccess {
         expires > now &&
         expires <= now + lifetime
       )
-        this.entries.set(hash, { localUntil: 0, storedUntil: expires });
+        this.entries.set(hash, { until: expires, storedUntil: expires });
     }
   }
   private restore() {
@@ -41,29 +41,17 @@ export class PlayerAccess {
     });
     return this.ready;
   }
-  async allows(id: number, name: string | null) {
-    // 古いタブで使えるのは、従来どおりこのプロセスで確認済みの ID だけ。
-    if (name === null)
-      return [...this.entries.values()].some(
-        (v) => v.id === id && v.localUntil > Date.now(),
-      );
+  async allows(id: number, name: string) {
     if (!/^[a-f0-9]{64}$/.test(name)) return false;
     await this.restore();
     const entry = this.entries.get(await digest(`${id}:${name}`));
-    return (
-      !!entry && Math.max(entry.localUntil, entry.storedUntil) > Date.now()
-    );
+    return !!entry && entry.until > Date.now();
   }
   async record(rows: { id: number | null; name: string }[], retention: number) {
     const hashes = await Promise.all(
       rows.flatMap(({ id, name }) =>
         id && name.trim()
-          ? [
-              nameDigest(name).then(async (token) => ({
-                id,
-                hash: await digest(`${id}:${token}`),
-              })),
-            ]
+          ? [nameDigest(name).then((token) => digest(`${id}:${token}`))]
           : [],
       ),
     );
@@ -71,17 +59,15 @@ export class PlayerAccess {
     await this.restore();
     const now = Date.now();
     for (const [hash, v] of this.entries)
-      if (Math.max(v.localUntil, v.storedUntil) <= now)
-        this.entries.delete(hash);
+      if (v.until <= now) this.entries.delete(hash);
     const persist = retention > 0;
     const expires = now + (persist ? Math.min(lifetime, retention) : lifetime);
-    for (const { id, hash } of hashes) {
+    for (const hash of hashes) {
       // 成績と名簿の有効な照合を併用する。保存禁止の応答で保存期限は延ばさない。
       const old = this.entries.get(hash);
       this.entries.delete(hash);
       this.entries.set(hash, {
-        id,
-        localUntil: Math.max(old?.localUntil ?? 0, expires),
+        until: Math.max(old?.until ?? 0, expires),
         storedUntil: Math.max(old?.storedUntil ?? 0, persist ? expires : 0),
       });
       if (this.entries.size > limit)

@@ -311,21 +311,20 @@ export class Gateway {
       );
     if (!target) return reply(error(404, "route"));
     if (!key) return reply(error(503, "unconfigured"));
-    const name = req.headers.get("X-Player-Name-Hash");
-    if (target.playerId && !(await this.access.allows(target.playerId, name)))
-      return reply(error(404, "player"));
+    const name = req.headers.get("X-Player-Name-Hash") ?? "";
+    if (target.playerId) {
+      // ヘッダーのない旧画面では掲載元を再取得せず、再読み込みを案内する。
+      if (!name) return reply(error(404, "changed"));
+      if (!(await this.access.allows(target.playerId, name)))
+        return reply(error(404, "player"));
+    }
     const id = target.game;
     if (id && !validDay(this.eligible.get(id)?.date ?? ""))
       return reply(error(404, "game"));
     if (target.date || target.game) this.twoWay?.startRefresh();
     if (media) {
       const hit = this.cache.get(target.path);
-      if (
-        !name ||
-        !hit ||
-        hit.expires <= Date.now() ||
-        hit.result.status !== 200
-      )
+      if (!hit || hit.expires <= Date.now() || hit.result.status !== 200)
         return reply(error(404, "media-miss"));
       const { data: profile } = hit.result.body as { data: Profile };
       if ((await nameDigest(profile.name)) !== name)
@@ -344,7 +343,7 @@ export class Gateway {
         : reply(error(503, "media"));
     }
     const result = await this.cached(target, key);
-    if (target.playerId && name && result.status === 200) {
+    if (target.playerId && result.status === 200) {
       const { data } = result.body as { data: { name: string } };
       if ((await nameDigest(data.name)) !== name)
         return reply(error(404, "changed"));
