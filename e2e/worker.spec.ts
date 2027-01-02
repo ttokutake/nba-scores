@@ -574,7 +574,11 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
         });
       }
       if (url.origin === "https://thumb.wikimedia.org") {
-        await expect(page.locator(".portrait small")).toHaveText("読み込み中…");
+        await expect(
+          page
+            .locator(".portrait")
+            .getByRole("status", { name: "選手写真を読み込み中…" }),
+        ).toBeVisible();
         if (page.viewportSize()?.width === 390) return route.abort();
         return route.fulfill({
           contentType: "image/png",
@@ -803,7 +807,16 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       );
       try {
         await page.reload();
-        await expect(main.getByRole("status")).toBeVisible();
+        const loading = main.getByRole("status", { name: "読み込み中…" });
+        const ring = loading.locator('[aria-hidden="true"]');
+        await expect(ring).toBeVisible();
+        await expect(ring).toHaveCSS("width", "16px");
+        await expect(ring).toHaveCSS("height", "16px");
+        await expect(ring).toHaveCSS("animation-name", /spin/);
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await expect(ring).toHaveCSS("animation-name", "none");
+        await expect(loading).toBeVisible();
+        await page.emulateMedia({ reducedMotion: "no-preference" });
         await expect(main).toHaveAccessibleName("試合詳細");
         await expect(main.locator(".calendar")).toHaveCount(0);
       } finally {
@@ -1310,9 +1323,9 @@ test("実 Worker で公開ホスト、配信物、試合、順位、エラーを
       const initial = await (async () => {
         try {
           await expect(modal.locator(".portrait svg")).toBeVisible();
-          await expect(modal.locator(".portrait small")).toHaveText(
-            "読み込み中…",
-          );
+          await expect(
+            modal.getByRole("status", { name: "選手写真を読み込み中…" }),
+          ).toBeVisible();
           return await profileLayout();
         } finally {
           releaseMetadata();

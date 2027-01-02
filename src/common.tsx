@@ -26,6 +26,13 @@ export function Logo({ src }: { src: string | null }) {
     />
   ) : null;
 }
+export function Loading({ label = "読み込み中…" }: { label?: string }) {
+  return (
+    <span className="loading" role="status" aria-label={label}>
+      <span aria-hidden="true" />
+    </span>
+  );
+}
 export function Notice({
   code,
   retry,
@@ -35,7 +42,12 @@ export function Notice({
   retry?: () => void;
   conference?: "west" | "east";
 }) {
-  if (!code) return <p role="status">読み込み中…</p>;
+  if (!code)
+    return (
+      <p>
+        <Loading />
+      </p>
+    );
   if (code === "unconfigured") {
     const start = conference === "east" ? 0 : 15;
     return (
