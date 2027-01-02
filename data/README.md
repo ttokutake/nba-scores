@@ -12,11 +12,13 @@
 
 ## 手動更新
 
-通常のビルドや試合表示では外部の指名表を取得しません。更新時のみ Python 3.10 以上と lxml のある環境で、対象年と指名件数を確認し、リポジトリ外に新しい保存先を用意します。
+通常のビルドや試合表示では外部の指名表を取得しません。手動更新時に対象年と指名件数を確認し、リポジトリ外に新しい保存先を用意します。
+
+指名表と過年度成績の処理には、[E2E と同じ Chromium](../README.md#検証) を使います。必要なら `CHROMIUM_PATH` を設定してください。記事はオフラインのブラウザで HTML として解析します。外部からの取得は `--fetch` 指定時に Node.js が行います。
 
 ```sh
 work=$(mktemp -d)
-python3 scripts/prepare-draft.py "$work/cache" --fetch > "$work/draft.json"
+node scripts/prepare-draft.ts "$work/cache" --fetch > "$work/draft.json"
 ```
 
 [Wikimedia API利用方針](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_API_Usage_Guidelines) に沿い、識別用のUser-Agentを付けて直列に取得します。エラー時は停止します。429や503ならRetry-Afterに従ってください。保存した応答は `--fetch` なしで再処理できます。応答は公開対象外です。
@@ -35,11 +37,11 @@ python3 scripts/prepare-draft.py "$work/cache" --fetch > "$work/draft.json"
 
 ### 同じ版からの再作成
 
-Python 3.10以上とlxmlを使います。ビルドや試験は外部サイトに接続しません。次の準備処理のみ識別用のUser-Agentを付け、直列で1.15秒以上間隔を空けます。通信エラー時は停止し、429・503等ではRetry-Afterに従います。キャッシュ済みの処理では `--fetch` を外してください。異なる版のキャッシュは混ぜません。
+[指名表の更新](#手動更新)と同じ環境を使います。ビルドや試験は外部サイトに接続しません。次の準備処理のみ識別用のUser-Agentを付け、直列で1.15秒以上間隔を空けます。通信エラー時は停止し、429・503等ではRetry-Afterに従います。キャッシュ済みの処理では `--fetch` を外してください。異なる版のキャッシュは混ぜません。
 
 ```sh
 work=$(mktemp -d)
-python3 scripts/prepare-career.py "$work/cache" "$work/out" --replay data/career --fetch
+node scripts/prepare-career.ts "$work/cache" "$work/out" --replay data/career --fetch
 pnpm exec biome format --write "$work/out"
 diff -ru data/career "$work/out"
 ```
@@ -59,6 +61,6 @@ diff -ru data/career "$work/out"
 大会表の使用版とチーム別の試合数を確認し、既存の過年度成績と同じ版のローカルキャッシュから以下を実行します。新規ダウンロードはありません。選手記事の版が異なる場合は中断します。
 
 ```sh
-python3 scripts/prepare-career.py /path/to/cache data/playoff-checks.json --playoffs data/career
+node scripts/prepare-career.ts /path/to/cache data/playoff-checks.json --playoffs data/career
 pnpm exec biome format --write data/playoff-checks.json
 ```
