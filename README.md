@@ -92,7 +92,7 @@ CHROMIUM_PATH=/usr/bin/chromium pnpm test:e2e
 
 [GitHub Actions](.github/workflows/ci.yml) から Wrangler で `https://nba-scores.tadatoshi-tokutake.workers.dev/` に直接配信します。ログインは不要です。プレビューと追加ルートは無効です。
 
-配信対象は保護された `main` への push に対する初回実行だけです。同じコミットで `verify` と CodeQL（Default setup） が成功し、workerd で検証した成果物の SHA-256 が一致することを確認します。配信直前に `main` が別のコミットに進んでいた場合や Workers Builds のチェックがある場合は停止します。
+配信対象は保護された `main` への push に対する初回実行だけです。配信ジョブは同じコミットから[配信条件](infra/check-main.mjs)と[成果物](scripts/worker-manifest.mjs)の検査スクリプトだけをチェックアウトします。`verify` と CodeQL の成功を確認し、CodeQL の Actions と JavaScript/TypeScript の両ジョブ、workerd で検証した成果物の SHA-256 を照合します。配信直前に `main` が別のコミットに進んでいた場合や Workers Builds のチェックがある場合は停止します。
 
 ### 初回設定
 

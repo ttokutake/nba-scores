@@ -14,7 +14,7 @@
     "typecheck": "tsc",
     "check:files": "unused-check --files",
     "check": "pnpm lint && pnpm check:files && pnpm typecheck",
-    "test": "pnpm test:model && vitest run tests",
+    "test": "pnpm test:model && vitest run tests infra",
     "test:model": "quint run tests/spec/quota.qnt --backend typescript --seed 42 --max-samples 500 --max-steps 12 --verbosity 1 --invariants limits conservation cooldown",
     "test:e2e": "playwright test",
     "dry-run": "node scripts/release.mjs"
