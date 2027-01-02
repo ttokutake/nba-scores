@@ -103,7 +103,7 @@ function Match({ game: g, list = false }: { game: Game; list?: boolean }) {
   return (
     <span className="match">
       {club("home")}
-      <span className="center">
+      <span>
         {list && score && <small>{g.time} 開始</small>}
         {score ? (
           <strong>

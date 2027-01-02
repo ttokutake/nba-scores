@@ -283,13 +283,11 @@ function ProfileContent({ profile: p }: { profile: Profile }) {
           )}
         </div>
       </div>
-      <div className="season-section">
+      <div>
         <Seasons rows={seasons} />
       </div>
       {p.recent.length > 0 && <Recent rows={p.recent} />}
-      {!seasons.length && !p.recent.length && (
-        <p className="no-stats">成績は未配信です。</p>
-      )}
+      {!seasons.length && !p.recent.length && <p>成績は未配信です。</p>}
       {(pi || draft || revision || credited) && (
         <footer role="contentinfo" aria-label="出典とライセンス">
           {pi && (
